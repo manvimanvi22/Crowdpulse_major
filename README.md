@@ -1,67 +1,76 @@
 <div align="center">
 
-# CrowdPulse
+# C R O W D P U L S E
 
-### From crowd signals to confident decisions.
+### THE CONTROL ROOM, BEFORE THE CROWD
 
-An intelligent crowd analytics and decision-support platform for venue operations.
-Turn CCTV and video into explainable risk insights, recommended actions, and a live digital twin.
+**See pressure building. Understand the signal. Choose what happens next.**
 
-<br />
-
-![Backend](https://img.shields.io/badge/API-FastAPI-009688?style=flat-square)
-![Frontend](https://img.shields.io/badge/UI-Next.js-111827?style=flat-square)
-![Vision](https://img.shields.io/badge/Vision-YOLO-7C3AED?style=flat-square)
-![Decision support](https://img.shields.io/badge/Decision%20support-Gradient%20Boosting-2563EB?style=flat-square)
+CrowdPulse turns venue video into a shared operational picture: zone-level crowd insight,
+explainable risk, and recommended next steps.
 
 <br />
 
-[Get started](#get-started) · [How it works](#how-it-works) · [Project map](#project-map) · [Documentation](#documentation)
+`VISION` &nbsp; / &nbsp; `RISK` &nbsp; / &nbsp; `RESPONSE`
+
+<br />
+
+[01 — System brief](#01--system-brief) &nbsp; · &nbsp;
+[02 — Decision loop](#02--decision-loop) &nbsp; · &nbsp;
+[03 — Launch locally](#03--launch-locally) &nbsp; · &nbsp;
+[04 — Inside the repo](#04--inside-the-repo)
 
 </div>
 
 ---
 
-## The idea
+## 01 / System brief
 
-CrowdPulse is built for the moments when **counting people is not enough**. It combines crowd detection, zone-level analytics, and a Dynamic Crowd Risk Score (DCRS) to help control-room teams understand what is happening and what to do next.
+> **The problem:** a crowd count on its own does not tell an operator whether a zone is becoming risky or what action could help.
+>
+> **The response:** CrowdPulse connects detection, zone analytics, a Dynamic Crowd Risk Score (DCRS), and action recommendations in one venue operations dashboard.
 
-| Observe | Understand | Respond |
+| INPUT | SIGNAL PROCESSING | CONTROL-ROOM VIEW |
 |:--|:--|:--|
-| Detect people in CCTV or video | Score risk by zone and explain alerts | Recommend actions and explore what-if scenarios |
+| CCTV or uploaded video | People detection and zone-level analytics | Live digital twin and crowd metrics |
+| Venue and camera context | DCRS, forecasts, and alert explanations | Risk alerts, recommended actions, and reports |
+| Operator questions | What-if simulation | A clearer basis for decisions |
 
-The operations dashboard brings these signals together in a live venue digital twin, with incident reporting and video-analysis workflows.
+### The system at a glance
 
-## How it works
+| `01` Observe | `02` Assess | `03` Act |
+|:--|:--|:--|
+| YOLO-based people detection; dense-crowd counting support | Zone metrics feed risk scoring and explainable alerts | Gradient Boosting recommendations, what-if tools, and incident reporting |
+
+## 02 / Decision loop
+
+The product is designed around the operator's loop—not just the model's output:
 
 ```mermaid
-flowchart LR
-    A[CCTV / video] --> B[People detection]
-    B --> C[Zone analytics]
-    C --> D[Dynamic Crowd Risk Score]
-    D --> E[Explainable alerts]
-    E --> F[Action recommendations]
-    F --> G[Operations dashboard]
+sequenceDiagram
+    participant V as Video / venue
+    participant P as Perception
+    participant R as Risk engine
+    participant D as Decision support
+    participant O as Operator dashboard
+
+    V->>P: Frames and venue context
+    P->>R: Crowd observations by zone
+    R->>D: Risk level and alert explanation
+    D->>O: Suggested actions
+    O-->>D: What-if question or operator review
+    D-->>O: Recommendation and report context
 ```
 
-### Built around the workflow
+**What the operator gets:** a digital twin view of the venue, zone-level crowd conditions, risk alerts with explanations, suggested actions, and tools to explore scenarios and document incidents.
 
-- **Perception:** video-based people detection, with support for dense-crowd counting.
-- **Risk:** zone metrics feed the Dynamic Crowd Risk Score and risk-level alerts.
-- **Decision support:** recommendations pair suggested actions with explanations.
-- **Operations:** a Next.js dashboard provides the digital twin, what-if simulation, and reports.
-- **Access control:** JWT authentication supports operator and admin roles.
+## 03 / Launch locally
 
-## Get started
+### You will need
 
-### Requirements
+Python, Node.js, and npm installed. The API uses SQLite by default; local startup does not require PostgreSQL or Redis.
 
-- Python and Node.js
-- npm
-
-### 1. Start the API
-
-From the repository root:
+### Terminal A — API
 
 ```bash
 cd backend
@@ -71,17 +80,11 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-On Windows PowerShell, activate the environment with:
+**Windows PowerShell:** activate the environment with `.\.venv\Scripts\Activate.ps1` instead.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+The backend creates its local data directory when settings load. Optional settings are read from `backend/.env`; use the root [`.env.example`](.env.example) as a reference.
 
-The backend uses SQLite by default and creates its local data directory on startup. To customize settings, place a `.env` file in `backend/`; see the root [`.env.example`](.env.example).
-
-### 2. Start the dashboard
-
-In a second terminal, from the repository root:
+### Terminal B — dashboard
 
 ```bash
 cd frontend
@@ -89,23 +92,19 @@ npm install
 NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
 ```
 
-In PowerShell, set the API URL before starting the dev server:
+**Windows PowerShell:** run `$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"` before `npm run dev`.
 
-```powershell
-$env:NEXT_PUBLIC_API_URL = "http://localhost:8000"
-npm run dev
-```
-
-| Open | Address |
+| OPEN THE CONSOLE | ADDRESS |
 |:--|:--|
-| Dashboard | [http://localhost:3000](http://localhost:3000) |
-| Sign in | [http://localhost:3000/login](http://localhost:3000/login) |
-| API docs | [http://localhost:8000/docs](http://localhost:8000/docs) |
-| Health check | [http://localhost:8000/health](http://localhost:8000/health) |
+| Dashboard | [localhost:3000](http://localhost:3000) |
+| Sign-in screen | [localhost:3000/login](http://localhost:3000/login) |
+| Interactive API docs | [localhost:8000/docs](http://localhost:8000/docs) |
+| API health | [localhost:8000/health](http://localhost:8000/health) |
 
-### Demo access
+<details>
+<summary><strong>Local demo sign-in accounts</strong></summary>
 
-The backend seeds demo control-room accounts for local walkthroughs:
+The backend seeds these accounts for local walkthroughs:
 
 | Username | Password | Role |
 |:--|:--|:--|
@@ -113,39 +112,34 @@ The backend seeds demo control-room accounts for local walkthroughs:
 | `tsp.admin` | `Admin@TS2026` | Admin |
 | `stadium.ops` | `Stadium@TS2026` | Operator |
 
-These are demo credentials only. Change them before deploying or handing the system over to a real venue.
+Demo credentials are not for deployment. Change them before any real venue handover.
 
-## Project map
+</details>
 
-```text
-CrowdPulse/
-├── backend/   FastAPI API, analytics, and AI modules
-├── frontend/  Next.js operations dashboard
-├── edge/      Camera/video detection publisher
-├── infra/     Docker Compose and Kubernetes resources
-├── docs/      Architecture, algorithms, and demo guides
-└── scripts/   Project document and presentation utilities
-```
+## 04 / Inside the repo
 
-## Documentation
-
-| Looking for | Start here |
+| AREA | WHAT LIVES HERE |
 |:--|:--|
-| Project synopsis and viva preparation | [`docs/PANEL_PACK.md`](docs/PANEL_PACK.md) |
-| Architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
-| Demo walkthrough | [`docs/DEMO_CHECKLIST.md`](docs/DEMO_CHECKLIST.md) |
-| Project plan | [`docs/LEVEL_A_25_DAY_PLAN.md`](docs/LEVEL_A_25_DAY_PLAN.md) |
+| [`backend/`](backend/) | FastAPI application, APIs, persistence, analytics, and AI modules |
+| [`frontend/`](frontend/) | Next.js operator dashboard |
+| [`edge/`](edge/) | Camera/video detection publisher |
+| [`infra/`](infra/) | Docker Compose and Kubernetes resources |
+| [`docs/`](docs/) | Architecture, algorithms, project plans, and demo guides |
+| [`scripts/`](scripts/) | Verification, benchmarking, and project-document utilities |
 
-## Technology
+### Reference shelf
 
-| Area | Tools |
+| NEED A... | OPEN |
 |:--|:--|
-| API | FastAPI, SQLAlchemy |
-| Dashboard | Next.js, React |
-| Computer vision | YOLO, OpenCV |
-| Recommendations | Gradient Boosting |
-| Data and messaging | SQLite by default; PostgreSQL and Redis supported in the Docker setup |
+| Project synopsis and presentation pack | [`docs/PANEL_PACK.md`](docs/PANEL_PACK.md) |
+| System architecture | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| Demo run-through | [`docs/DEMO_CHECKLIST.md`](docs/DEMO_CHECKLIST.md) |
+| Project schedule | [`docs/LEVEL_A_25_DAY_PLAN.md`](docs/LEVEL_A_25_DAY_PLAN.md) |
 
-## License
+<div align="center">
 
-MIT
+---
+
+**CrowdPulse** &nbsp; · &nbsp; FastAPI + Next.js &nbsp; · &nbsp; YOLO + Gradient Boosting
+
+</div>
