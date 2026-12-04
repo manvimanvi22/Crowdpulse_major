@@ -1,0 +1,166 @@
+"""Density-map crowd counting for scenes too dense for person-by-person detection.
+
+Why this exists
+---------------
+In a stadium / festival / pilgrimage crowd every person is only a few pixels wide and heavily
+occluded, so a detector like YOLO finds a handful of people out of thousands. Crowd-counting
+networks avoid detection altogether: they predict a *density map* whose sum is the head count.
+
+Model: DM-Count (VGG-19 backbone, Wang et al., NeurIPS 2020). The default "QNRF" weights are
+trained on UCF-QNRF, a dataset of very dense crowds (up to ~12k people per image).
+
+Weights (~86 MB) are fetched once from a GitHub release into ``backend/models/``.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import urllib.request
+from functools import lru_cache
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+WEIGHTS_URL = "https://github.com/tersekmatija/lwcc_weights/releases/download/v0.1/DM-Count_{name}.pth"
+_MODELS_DIR = Path(__file__).resolve().parents[3] / "models"
+_VGG19_CFG = [64, 64, "M", 128, 128, "M", 256, 256, 256, 256, "M", 512, 512, 512, 512, "M", 512, 512, 512, 512]
+_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+_lock = threading.Lock()
+
+
+def _build_model():
+    import torch.nn as nn
+
+    layers: list = []
+    c_in = 3
+    for v in _VGG19_CFG:
+        if v == "M":
+            layers.append(nn.MaxPool2d(2, 2))
+        else:
+            layers += [nn.Conv2d(c_in, v, 3, padding=1), nn.ReLU(inplace=True)]
+            c_in = v
+
+    class DMCount(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.features = nn.Sequential(*layers)
+            self.reg_layer = nn.Sequential(
+                nn.Conv2d(512, 256, 3, padding=1), nn.ReLU(inplace=True),
+                nn.Conv2d(256, 128, 3, padding=1), nn.ReLU(inplace=True),
+            )
+            self.density_layer = nn.Sequential(nn.Conv2d(128, 1, 1), nn.ReLU())
+
+        def forward(self, x):
+            x = self.features(x)
+            x = nn.functional.interpolate(x, scale_factor=2, mode="bilinear", align_corners=True)
+            return self.density_layer(self.reg_layer(x))
+
+    return DMCount()
+
+
+def _ensure_weights(name: str) -> Path:
+    _MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    path = _MODELS_DIR / f"DM-Count_{name}.pth"
+    if path.exists() and path.stat().st_size > 10_000_000:
+        return path
+    url = WEIGHTS_URL.format(name=name)
+    logger.info("density: downloading %s weights (~86 MB) -> %s", name, path)
+    tmp = path.with_suffix(".part")
+    with urllib.request.urlopen(url, timeout=120) as r, open(tmp, "wb") as f:  # noqa: S310 (fixed https URL)
+        while True:
+            chunk = r.read(1 << 20)
+            if not chunk:
+                break
+            f.write(chunk)
+    os.replace(tmp, path)
+    return path
+
+
+class DensityCounter:
+    """Estimate people count + density map for one BGR frame."""
+
+    name = "dm-count"
+
+    def __init__(self, weights: str | None = None, max_side: int | None = None, device: str | None = None):
+        import torch
+
+        self.weights = weights or settings.density_weights
+        self.max_side = int(max_side or settings.density_max_side)
+        if device is None:
+            if torch.cuda.is_available():
+                device = "cuda"
+            elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+                device = "mps"
+            else:
+                device = "cpu"
+        self.device = device
+        self._torch = torch
+        model = _build_model()
+        state = torch.load(_ensure_weights(self.weights), map_location="cpu")
+        model.load_state_dict(state["model"] if isinstance(state, dict) and "model" in state else state)
+        self.model = model.to(self.device).eval()
+        logger.info("density: loaded DM-Count/%s on %s (max_side=%s)", self.weights, self.device, self.max_side)
+
+    @property
+    def label(self) -> str:
+        return f"dm-count/{self.weights.lower()}"
+
+    def estimate(self, frame_bgr: np.ndarray) -> tuple[float, np.ndarray]:
+        """Return (total_count, density_map). Density map is at the *model's* output resolution
+        (about 1/8 of the resized input) and sums to the count; use :func:`resize_density` to map it
+        back onto the frame."""
+        torch = self._torch
+        h, w = frame_bgr.shape[:2]
+        scale = self.max_side / float(max(h, w))
+        if scale < 1.0 or scale > 1.0 and max(h, w) < self.max_side * 0.6:
+            nw, nh = max(32, int(round(w * scale))), max(32, int(round(h * scale)))
+            frame_bgr = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
+        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        rgb = (rgb - _MEAN) / _STD
+        x = torch.from_numpy(rgb.transpose(2, 0, 1)).unsqueeze(0).to(self.device)
+        with _lock, torch.inference_mode():
+            den = self.model(x)[0, 0].float().cpu().numpy()
+        return float(den.sum()), den
+
+
+def resize_density(den: np.ndarray, width: int, height: int) -> np.ndarray:
+    """Resize a density map to (height, width) while preserving its sum (total count)."""
+    total = float(den.sum())
+    out = cv2.resize(den, (width, height), interpolation=cv2.INTER_LINEAR)
+    s = float(out.sum())
+    if s > 1e-9 and total > 0:
+        out *= total / s
+    return out
+
+
+def zone_counts_from_density(den: np.ndarray, label_map: np.ndarray, codes: list[str]) -> dict[str, float]:
+    """Sum a density map inside each zone. ``label_map`` has the same shape and holds zone indexes."""
+    out: dict[str, float] = {}
+    for i, code in enumerate(codes):
+        out[code] = float(den[label_map == i].sum())
+    return out
+
+
+def heatmap_overlay(frame_bgr: np.ndarray, den: np.ndarray, alpha: float = 0.45) -> np.ndarray:
+    """Blend a JET heatmap of the density map onto the frame (for operator proof video)."""
+    h, w = frame_bgr.shape[:2]
+    d = cv2.resize(den, (w, h), interpolation=cv2.INTER_LINEAR)
+    d = cv2.GaussianBlur(d, (0, 0), max(2.0, w / 240.0))
+    hi = float(np.percentile(d, 99.5)) or 1.0
+    norm = np.clip(d / hi, 0.0, 1.0)
+    heat = cv2.applyColorMap((norm * 255).astype(np.uint8), cv2.COLORMAP_JET)
+    mask = (norm > 0.04).astype(np.float32)[..., None]
+    return (frame_bgr * (1 - alpha * mask) + heat * (alpha * mask)).astype(np.uint8)
+
+
+@lru_cache(maxsize=1)
+def get_density_counter() -> DensityCounter:
+    return DensityCounter()
