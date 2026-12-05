@@ -415,10 +415,10 @@ export function VideoUploadPanel({
             <div className="mb-3 overflow-hidden rounded-lg border border-accent/40 bg-ink/5">
               <div className="flex items-center justify-between border-b border-line bg-accent/10 px-2 py-1.5">
                 <span className="font-mono text-[11px] font-semibold text-accent">
-                  Detection proof · numbered persons
+                  {lastResult.backend === "density-map" ? "Crowd density proof · heatmap" : "Detection proof · numbered persons"}
                 </span>
                 <span className="font-mono text-[10px] text-mist">
-                  max {lastResult.summary?.max_count ?? "—"} · tracks{" "}
+                  max {lastResult.summary?.max_count ?? "—"} · {lastResult.backend === "density-map" ? "est. people" : "tracks"}{" "}
                   {lastResult.summary?.unique_tracks ?? "—"}
                 </span>
               </div>
@@ -446,7 +446,7 @@ export function VideoUploadPanel({
                 />
               ) : null}
               <p className="px-2 py-1.5 font-mono text-[10px] text-mist">
-                Green box + #ID on each person. Banner shows live people-in-frame count.
+                {lastResult.backend === "density-map" ? "Heatmap = crowd density (red = packed). Counts are density-map estimates per zone." : "Green box + #ID on each person. Banner shows live people-in-frame count."}
               </p>
             </div>
           )}
@@ -483,7 +483,7 @@ export function VideoUploadPanel({
           <div className="max-h-28 overflow-auto font-mono text-[10px] text-ink/75">
             {(lastResult.timeline || []).slice(0, 20).map((p) => (
               <div key={p.frame_index}>
-                t={p.time_sec.toFixed(1)}s · tracks={p.count}
+                t={p.time_sec.toFixed(1)}s · {lastResult.backend === "density-map" ? "people" : "tracks"}={p.count}
                 {p.zone_counts
                   ? ` · ${Object.entries(p.zone_counts)
                       .map(([k, v]) => `${k}:${v}`)

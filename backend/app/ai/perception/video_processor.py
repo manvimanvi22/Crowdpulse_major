@@ -217,6 +217,29 @@ def _zone_label_map(assigner: ZoneAssigner, w: int, h: int) -> np.ndarray:
     return label
 
 
+def _remove_camera_motion(flow: np.ndarray) -> np.ndarray:
+    h, w = flow.shape[:2]
+    ys, xs = np.mgrid[h // 24: h: max(2, h // 12), w // 24: w: max(2, w // 20)]
+    pts = np.stack([xs.ravel(), ys.ravel()], axis=1).astype(np.float32)
+    vec = flow[ys.ravel(), xs.ravel()].astype(np.float32)
+    try:
+        M, inl = cv2.estimateAffinePartial2D(pts, pts + vec, method=cv2.RANSAC, ransacReprojThreshold=0.6)
+    except cv2.error:
+        M = None
+    if M is None:
+        out = flow.copy()
+        out[..., 0] -= float(np.median(flow[..., 0]))
+        out[..., 1] -= float(np.median(flow[..., 1]))
+        return out
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    cam_x = M[0, 0] * gx + M[0, 1] * gy + M[0, 2] - gx
+    cam_y = M[1, 0] * gx + M[1, 1] * gy + M[1, 2] - gy
+    out = flow.copy()
+    out[..., 0] -= cam_x
+    out[..., 1] -= cam_y
+    return out
+
+
 def _flow_stats(gray_a: np.ndarray, gray_b: np.ndarray, den_small: np.ndarray, label_small: np.ndarray,
                 n_zones: int, dt: float, scale_to_work: float, pixels_per_meter: float = 25.0):
     """Crowd motion between two frames via dense optical flow, weighted by where people are.
@@ -224,11 +247,10 @@ def _flow_stats(gray_a: np.ndarray, gray_b: np.ndarray, den_small: np.ndarray, l
     Returns (overall_speed_mps, overall_opposing, [per-zone (speed, opposing, weight)])."""
     flow = cv2.calcOpticalFlowFarneback(gray_a, gray_b, None, 0.5, 3, 15, 3, 5, 1.2, 0)
     w = np.clip(den_small, 0.0, None)
-    # camera shake / handheld footage: remove motion of the (nearly empty) background
-    if w.size and (w <= np.percentile(w, 30)).sum() > 200:
-        bg = w <= np.percentile(w, 30)
-        flow[..., 0] -= float(np.median(flow[..., 0][bg]))
-        flow[..., 1] -= float(np.median(flow[..., 1][bg]))
+    # Camera motion (pan, tilt, zoom, rotation) moves the WHOLE picture coherently, a crowd does not.
+    # Fit one global similarity transform (translation + rotation + scale) to the flow field with
+    # RANSAC and subtract it, so only motion that differs from the camera's remains.
+    flow = _remove_camera_motion(flow)
     mag = np.hypot(flow[..., 0], flow[..., 1])
     ang = np.arctan2(flow[..., 1], flow[..., 0])
     spd = np.clip(mag * scale_to_work / max(dt, 1e-3) / pixels_per_meter, 0.0, 3.5)
@@ -245,7 +267,9 @@ def _flow_stats(gray_a: np.ndarray, gray_b: np.ndarray, den_small: np.ndarray, l
             return sp, 0.0, tot
         a = ang[mask][moving]
         R = float(np.hypot((np.cos(a) * wm).sum(), (np.sin(a) * wm).sum()) / wm.sum())
-        return sp, float(np.clip(1.0 - R, 0.0, 1.0)), tot
+        # random jitter in a motionless crowd has random directions; only call it 'opposing flow'
+        # when the crowd is actually moving (speed above ~0.3 m/s)
+        return sp, float(np.clip(1.0 - R, 0.0, 1.0)) * float(np.clip(sp / 0.3, 0.0, 1.0)), tot
 
     overall = agg(np.ones_like(w, dtype=bool))
     per_zone = [agg(label_small == i) for i in range(n_zones)]
@@ -657,7 +681,15 @@ def process_video_file(
             len(seen_tracks),
         )
 
-    latest_counts = {z.code: (zone_series[z.code][-1] if zone_series[z.code] else 0) for z in zone_defs}
+    if use_density:
+        # density mode: the last sampled frame can be a camera pan to the stage, so report the clip
+        # average (this is also what the risk score uses) to keep cards and scores consistent
+        latest_counts = {
+            z.code: (int(round(float(np.mean(zone_series[z.code])))) if zone_series[z.code] else 0)
+            for z in zone_defs
+        }
+    else:
+        latest_counts = {z.code: (zone_series[z.code][-1] if zone_series[z.code] else 0) for z in zone_defs}
     zone_areas = {z.code: z.area_m2 for z in zone_defs}
     if use_density:
         zone_analytics = {}
@@ -689,7 +721,7 @@ def process_video_file(
     zone_summary: dict[str, dict] = {}
     for z in zone_defs:
         series = zone_series.get(z.code, [])
-        latest = series[-1] if series else 0
+        latest = latest_counts.get(z.code, 0)
         analytics = zone_analytics.get(z.code, {})
         zone_summary[z.code] = {
             "zone_id": z.id,

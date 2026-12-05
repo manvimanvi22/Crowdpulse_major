@@ -45,11 +45,10 @@ export function DetectionProofPlayer({
   if (!annSrc && !posterSrc) {
     return (
       <div className="panel panel-teal p-4">
-        <h2 className="section-label text-sm font-semibold text-ink">Detection Proof (YOLO)</h2>
+        <h2 className="section-label text-sm font-semibold text-ink">Detection Proof</h2>
         <p className="mt-2 text-sm text-mist">
           Run <span className="font-medium text-ink">One-Click Full Pipeline</span> on a CCTV clip
-          (admin). An annotated video with green boxes and person <span className="font-mono">#ID</span>{" "}
-          labels will appear here.
+          (admin). An annotated video (person boxes, or a density heatmap for dense crowds) will appear here.
         </p>
       </div>
     );
@@ -59,13 +58,13 @@ export function DetectionProofPlayer({
     <div className="panel panel-teal overflow-hidden p-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-accent/10 px-3 py-2">
         <div>
-          <h2 className="section-label text-sm font-semibold text-ink">Detection Proof (YOLO)</h2>
+          <h2 className="section-label text-sm font-semibold text-ink">Detection Proof</h2>
           <p className="mt-0.5 font-mono text-[10px] text-mist">
-            {filename || "CCTV"} · green box + #ID per person · live people-in-frame banner
+            {filename || "CCTV"} · boxes + #ID (sparse scenes) or density heatmap (dense crowds) · live count banner
           </p>
         </div>
         <div className="font-mono text-[11px] text-accent">
-          max {maxCount ?? "—"} ppl · {uniqueTracks ?? "—"} tracks
+          max {maxCount ?? "—"} ppl · {uniqueTracks ?? "—"} people/tracks
           {videoId ? ` · ${videoId.slice(0, 8)}…` : ""}
         </div>
       </div>
@@ -76,11 +75,11 @@ export function DetectionProofPlayer({
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={posterSrc}
-            alt="Annotated frame with numbered persons"
+            alt="Annotated detection frame"
             className="max-h-[320px] w-full object-contain"
           />
           <p className="bg-soft/90 px-3 py-1 font-mono text-[10px] text-mist">
-            Still frame proof (boxes + IDs). Playable clip below.
+            Still frame proof (boxes + IDs, or density heatmap for dense crowds). Playable clip below.
           </p>
         </div>
       )}
@@ -113,7 +112,7 @@ export function DetectionProofPlayer({
       )}
 
       <p className="border-t border-line px-3 py-2 font-mono text-[10px] text-mist">
-        Each person is boxed and numbered (#1, #2, …). Banner shows count in that frame.
+        Sparse scenes: each person is boxed and numbered. Dense crowds: heatmap shows density (red = packed). Banner shows the count in that frame.
       </p>
     </div>
   );
