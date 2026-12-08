@@ -49,6 +49,9 @@ export function VideoUploadPanel({
   const [engine, setEngine] = useState<string>("");
   const [lastResult, setLastResult] = useState<DetectionResult | null>(null);
   const [progressPulse, setProgressPulse] = useState(0);
+  const [visibleArea, setVisibleArea] = useState<string>("");
+  const areaNum = Number(visibleArea);
+  const visibleAreaM2 = Number.isFinite(areaNum) && areaNum > 0 ? areaNum : undefined;
 
   const refresh = useCallback(async () => {
     try {
@@ -103,6 +106,7 @@ export function VideoUploadPanel({
         video_id: saved.id,
         use_latest_upload: false,
         include_twin: true,
+        visible_area_m2: visibleAreaM2,
       });
       setLastResult(result);
       if (result.annotated_url && result.video?.id) {
@@ -215,10 +219,12 @@ export function VideoUploadPanel({
                 video_id: uploadedId,
                 use_latest_upload: false,
                 include_twin: true,
+                visible_area_m2: visibleAreaM2,
               }
             : {
                 use_latest_upload: videos.length > 0,
                 include_twin: true,
+                visible_area_m2: visibleAreaM2,
               },
       );
       setLastResult(result);
@@ -318,6 +324,22 @@ export function VideoUploadPanel({
             Ready: {file.name} · {formatBytes(file.size)}
           </p>
         )}
+        <label className="mt-3 block text-xs text-mist">
+          Visible ground area (m²) — optional
+          <input
+            type="number"
+            min={1}
+            step="any"
+            value={visibleArea}
+            onChange={(e) => setVisibleArea(e.target.value)}
+            placeholder="e.g. 120 (street 12 m × 10 m). Empty = use venue zone areas"
+            className="mt-1 block w-full rounded border border-accent/30 bg-white/60 px-2 py-1 font-mono text-xs text-ink"
+          />
+          <span className="mt-1 block">
+            Close-up cameras see only part of a zone. Enter the ground area the camera really covers so
+            people/m² is true density.
+          </span>
+        </label>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"

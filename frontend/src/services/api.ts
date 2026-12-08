@@ -388,6 +388,7 @@ export type DetectionResult = {
         max_count: number;
         avg_count: number;
         density: number;
+        mean_speed?: number;
       }
     >;
   };
@@ -466,6 +467,7 @@ export async function runPipeline(body?: {
   frame_stride?: number;
   max_frames?: number;
   include_twin?: boolean;
+  visible_area_m2?: number;
 }): Promise<PipelineResult> {
   return request<PipelineResult>("/api/v1/pipeline/run", {
     method: "POST",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import logging
 import math
 import subprocess
@@ -367,6 +369,7 @@ def process_video_file(
     preview_out: str | Path | None = None,
     static_filter: bool | None = None,
     count_mode: str | None = None,
+    visible_area_m2: float | None = None,
 ) -> VideoDetectionResult:
     path = Path(path)
     if not path.exists():
@@ -690,6 +693,18 @@ def process_video_file(
         }
     else:
         latest_counts = {z.code: (zone_series[z.code][-1] if zone_series[z.code] else 0) for z in zone_defs}
+    if use_density and visible_area_m2 and visible_area_m2 > 0 and assigner is not None and zone_defs:
+        # Operator-supplied ground area actually visible to the camera. The venue seed areas describe
+        # whole zones, but a close-up camera only sees a slice of them, which makes density far too
+        # low. Split the visible area across zones by each zone's share of the frame.
+        lab = _zone_label_map(assigner, 160, 90)
+        shares = np.bincount(lab.ravel().astype(np.int64), minlength=len(zone_defs)).astype(float)
+        shares = shares[: len(zone_defs)]
+        shares = shares / max(shares.sum(), 1.0)
+        zone_defs = [
+            dataclasses.replace(z, area_m2=max(float(visible_area_m2) * float(shares[i]), 1.0))
+            for i, z in enumerate(zone_defs)
+        ]
     zone_areas = {z.code: z.area_m2 for z in zone_defs}
     if use_density:
         zone_analytics = {}

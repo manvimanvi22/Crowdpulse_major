@@ -33,6 +33,10 @@ class PipelineRunRequest(BaseModel):
     frame_stride: int = Field(default_factory=lambda: settings.demo_frame_stride, ge=1, le=60)
     max_frames: int = Field(default_factory=lambda: settings.demo_max_frames, ge=5, le=400)
     include_twin: bool = True
+    visible_area_m2: float | None = Field(
+        default=None, gt=0, le=200000,
+        description="Ground area (m2) visible to the camera; used for density in dense-crowd mode",
+    )
 
 
 class RunPipelineUseCase:
@@ -152,6 +156,7 @@ class RunPipelineUseCase:
                 video.id,
                 frame_stride=req.frame_stride,
                 max_frames=req.max_frames,
+                visible_area_m2=req.visible_area_m2,
             )
             stages.append(
                 {

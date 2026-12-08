@@ -178,6 +178,7 @@ class ProcessVideoUseCase:
         *,
         frame_stride: int | None = None,
         max_frames: int | None = None,
+        visible_area_m2: float | None = None,
     ) -> dict:
         import asyncio
 
@@ -224,6 +225,7 @@ class ProcessVideoUseCase:
                 venue_zones=venue_zones,
                 annotated_out=annotated_out,
                 preview_out=preview_out,
+                visible_area_m2=visible_area_m2,
             )
             payload = result_to_dict(result)
             empty_detections = result.frames_processed == 0 or (
