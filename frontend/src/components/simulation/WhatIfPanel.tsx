@@ -228,18 +228,18 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
           <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
             <div className="rounded border border-line bg-soft/50 px-2 py-1.5">
               <div className="text-mist">Peak</div>
-              <div className="text-lg text-ink">{result.predicted_peak_dcrs.toFixed(1)}</div>
+              <div className="text-lg text-ink">{result.predicted_peak_dcrs?.toFixed(1)}</div>
             </div>
             <div className="rounded border border-line bg-soft/50 px-2 py-1.5">
               <div className="text-mist">Baseline</div>
               <div className="text-lg text-ink">
-                {(result.baseline_peak_dcrs ?? 0).toFixed(1)}
+                {(result.baseline_peak_dcrs ?? 0)?.toFixed(1)}
               </div>
             </div>
             <div className="rounded border border-line bg-soft/50 px-2 py-1.5">
               <div className="text-mist">Delta</div>
               <div className={`text-lg ${rising ? "text-signal-orange" : "text-signal-green"}`}>
-                {typeof delta === "number" ? `${delta > 0 ? "+" : ""}${delta.toFixed(1)}` : "—"}
+                {typeof delta === "number" ? `${delta > 0 ? "+" : ""}${delta?.toFixed(1)}` : "—"}
               </div>
             </div>
           </div>
@@ -266,7 +266,7 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
                       {z.zone_code}{" "}
                       <span className={bandClass(z.band)}>{(z.band || "").toUpperCase()}</span>
                     </span>
-                    <span className="text-mist">DCRS {z.dcrs.toFixed(0)}</span>
+                    <span className="text-mist">DCRS {z.dcrs?.toFixed(0)}</span>
                   </div>
                 ))}
               </div>

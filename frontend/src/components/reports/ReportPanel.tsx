@@ -87,7 +87,7 @@ export function ReportPanel({ venueName }: Props) {
           </span>
           {typeof ctx?.peak_dcrs === "number" && (
             <span className="rounded border border-line px-1.5 py-0.5">
-              peak {ctx.peak_dcrs.toFixed(1)}
+              peak {ctx.peak_dcrs?.toFixed(1)}
               {ctx.peak_zone ? ` · ${ctx.peak_zone}` : ""}
               {ctx.peak_band ? ` · ${ctx.peak_band}` : ""}
             </span>

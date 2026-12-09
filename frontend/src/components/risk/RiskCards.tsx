@@ -1,3 +1,4 @@
+
 "use client";
 
 import { TwinZoneCard } from "@/services/api";
@@ -16,20 +17,50 @@ const FEATURE_LABELS: Record<string, string> = {
   forecast_surge: "Predicted surge in next horizon",
 };
 
-export function RiskCards({ zones }: { zones: TwinZoneCard[] }) {
-  const sorted = [...zones].sort((a, b) => b.risk.dcrs - a.risk.dcrs).slice(0, 3);
+export function RiskCards({
+  zones,
+  limit = 3,
+}: {
+  zones: TwinZoneCard[];
+  limit?: number;
+}) {
+  const sorted = [...(zones ?? [])]
+    .sort(
+      (a, b) =>
+        Number(b?.risk?.dcrs ?? 0) - Number(a?.risk?.dcrs ?? 0)
+    )
+    .slice(0, limit);
+
   return (
     <div className="panel panel-risk p-3">
-      <h2 className="section-label mb-2 text-sm font-semibold text-ink">Explainable Risk</h2>
+      <h2 className="mb-3 text-sm font-semibold text-ink">
+        Explainable risk
+      </h2>
+
       <div className="space-y-2">
         {sorted.map((z) => {
-          const contribs = (z.explanation.contributions || []).slice(0, 5);
-          const maxImpact = Math.max(...contribs.map((c) => Math.abs(c.contribution)), 0.01);
+          const contribs = (
+            z.explanation?.contributions ?? []
+          ).slice(0, 5);
+
+          const maxImpact = Math.max(
+            1,
+            ...contribs.map((c) =>
+              Math.abs(Number(c.contribution) || 0)
+            )
+          );
+
+          const count = Number(z.metrics?.count ?? 0);
+          const density = Number(z.metrics?.density ?? 0);
+          const meanSpeed = Number(z.metrics?.mean_speed ?? 0);
+          const dcrs = Number(z.risk?.dcrs ?? 0);
+          const band = z.risk?.band ?? "green";
+
           return (
             <details
               key={z.zone.id}
               className="rounded-lg border border-line bg-soft/40 p-3"
-              open={z.risk.band === "red" || z.risk.band === "orange"}
+              open={band === "red" || band === "orange"}
             >
               <summary className="cursor-pointer list-none">
                 <div className="flex items-center justify-between gap-2">
@@ -37,23 +68,25 @@ export function RiskCards({ zones }: { zones: TwinZoneCard[] }) {
                     <div className="font-medium">
                       Zone {z.zone.code} — {z.zone.name}
                     </div>
+
                     <div className="font-mono text-xs text-mist">
-                      {z.metrics.count} ppl · dens {z.metrics.density.toFixed(2)} · speed{" "}
-                      {z.metrics.mean_speed.toFixed(2)}
+                      {count} ppl · {density.toFixed(2)}/m² ·{" "}
+                      {meanSpeed.toFixed(2)} m/s
                     </div>
                   </div>
+
                   <div
                     className={`rounded px-2 py-1 font-mono text-sm ${
-                      z.risk.band === "red"
+                      band === "red"
                         ? "bg-signal-red/20 text-signal-red"
-                        : z.risk.band === "orange"
+                        : band === "orange"
                           ? "bg-signal-orange/20 text-signal-orange"
-                          : z.risk.band === "yellow"
+                          : band === "yellow"
                             ? "bg-signal-yellow/20 text-signal-yellow"
                             : "bg-signal-green/20 text-signal-green"
                     }`}
                   >
-                    {z.risk.dcrs.toFixed(0)}
+                    {dcrs.toFixed(0)}
                   </div>
                 </div>
               </summary>
@@ -63,18 +96,35 @@ export function RiskCards({ zones }: { zones: TwinZoneCard[] }) {
                   <div className="text-[11px] font-medium uppercase tracking-wide text-mist">
                     Why this score
                   </div>
-                  {contribs.map((c) => {
-                    const label = FEATURE_LABELS[c.feature] || c.feature;
-                    const pct = Math.min(100, (Math.abs(c.contribution) / maxImpact) * 100);
+
+                  {contribs.map((c, index) => {
+                    const label =
+                      FEATURE_LABELS[c.feature] || c.feature;
+
+                    const contribution =
+                      Number(c.contribution) || 0;
+
+                    const value = Number(c.value) || 0;
+
+                    const pct = Math.min(
+                      100,
+                      (Math.abs(contribution) / maxImpact) * 100
+                    );
+
                     return (
-                      <div key={c.feature}>
+                      <div key={`${c.feature}-${index}`}>
                         <div className="mb-0.5 flex justify-between gap-2 font-mono text-[10px] text-ink/75">
-                          <span className="truncate">{label}</span>
+                          <span className="truncate">
+                            {label}
+                          </span>
+
                           <span>
-                            {c.value.toFixed(2)} · {c.contribution >= 0 ? "+" : ""}
-                            {c.contribution.toFixed(2)}
+                            {value.toFixed(2)} ·{" "}
+                            {contribution >= 0 ? "+" : ""}
+                            {contribution.toFixed(2)}
                           </span>
                         </div>
+
                         <div className="h-1.5 overflow-hidden rounded bg-soft">
                           <div
                             className="h-full rounded bg-accent/80"
@@ -87,13 +137,19 @@ export function RiskCards({ zones }: { zones: TwinZoneCard[] }) {
                 </div>
               ) : (
                 <pre className="mt-2 whitespace-pre-wrap font-mono text-[11px] text-ink/75">
-                  {z.explanation.narrative}
+                  {z.explanation?.narrative ??
+                    "No risk explanation available yet."}
                 </pre>
               )}
             </details>
           );
         })}
-        {!sorted.length && <p className="text-sm text-mist">No zone risk yet.</p>}
+
+        {!sorted.length && (
+          <p className="text-sm text-mist">
+            No zone risk yet.
+          </p>
+        )}
       </div>
     </div>
   );

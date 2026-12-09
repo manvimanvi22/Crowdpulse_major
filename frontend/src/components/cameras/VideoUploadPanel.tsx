@@ -19,8 +19,8 @@ const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  if (n < 1024 * 1024) return `${(n / 1024)?.toFixed(1)} KB`;
+  return `${(n / (1024 * 1024))?.toFixed(1)} MB`;
 }
 
 type Phase = "idle" | "upload" | "analyze" | "detect" | "pipeline";
@@ -270,14 +270,49 @@ export function VideoUploadPanel({
             ? "Running detection pipeline"
             : "";
 
+  const [dragOver, setDragOver] = useState(false);
+  const pick = (f: File | null) => {
+          setError(null);
+          setWarning(null);
+          if (!f) {
+            setFile(null);
+            return;
+          }
+          const name = f.name.toLowerCase();
+          const okExt = /\.(mp4|avi|mov|mkv|webm|mpeg|mpg|m4v|ts)$/i.test(name);
+          if (!okExt && !f.type.startsWith("video/")) {
+            setFile(null);
+            setError("Unsupported file. Use MP4, MOV, AVI, MKV, or WEBM.");
+            return;
+          }
+          if (f.size <= 0) {
+            setFile(null);
+            setError("Selected file is empty");
+            return;
+          }
+          if (f.size > MAX_UPLOAD_BYTES) {
+            setFile(null);
+            setError(`File too large (max ${formatBytes(MAX_UPLOAD_BYTES)})`);
+            return;
+          }
+          setFile(f);
+          setMessage(`Selected ${f.name} (${formatBytes(f.size)}) — click Analyze CCTV`);
+  };
+
   return (
     <div className="panel panel-teal p-3">
       <div className="mb-2 flex items-center justify-between">
-        <h2 className="section-label text-sm font-semibold text-ink">CCTV Video Ingest</h2>
+        <h2 className="section-label text-sm font-semibold text-ink">Upload CCTV video</h2>
         <span className="font-mono text-[10px] text-mist">{engine || "detector…"}</span>
       </div>
 
-      <div className="rounded-lg border border-dashed border-line bg-soft/40 p-3">
+      <div
+        onDragOver={(e) => { e.preventDefault(); if (!busy) setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); if (!busy) pick(e.dataTransfer.files?.[0] || null); }}
+        className={`rounded-lg border border-dashed p-5 transition-colors ${dragOver ? "border-accent bg-accent/10" : "border-line bg-soft/40"}`}
+      >
+        <p className="mb-3 text-sm text-ink">Drag a CCTV clip here, or browse</p>
         <label className="mb-1 block font-mono text-[10px] uppercase tracking-wider text-mist">
           Upload a real CCTV clip (MP4 / MOV / AVI / MKV / WEBM, max {formatBytes(MAX_UPLOAD_BYTES)})
         </label>
@@ -289,35 +324,8 @@ export function VideoUploadPanel({
             // Allow selecting the same file again
             (e.target as HTMLInputElement).value = "";
           }}
-          onChange={(e) => {
-            const f = e.target.files?.[0] || null;
-            setError(null);
-            setWarning(null);
-            if (!f) {
-              setFile(null);
-              return;
-            }
-            const name = f.name.toLowerCase();
-            const okExt = /\.(mp4|avi|mov|mkv|webm|mpeg|mpg|m4v|ts)$/i.test(name);
-            if (!okExt && !f.type.startsWith("video/")) {
-              setFile(null);
-              setError("Unsupported file. Use MP4, MOV, AVI, MKV, or WEBM.");
-              return;
-            }
-            if (f.size <= 0) {
-              setFile(null);
-              setError("Selected file is empty");
-              return;
-            }
-            if (f.size > MAX_UPLOAD_BYTES) {
-              setFile(null);
-              setError(`File too large (max ${formatBytes(MAX_UPLOAD_BYTES)})`);
-              return;
-            }
-            setFile(f);
-            setMessage(`Selected ${f.name} (${formatBytes(f.size)}) — click Analyze CCTV`);
-          }}
-          className="block w-full cursor-pointer text-sm text-mist file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-white"
+          onChange={(e) => pick(e.target.files?.[0] || null)}
+          className="block w-full cursor-pointer text-sm text-mist file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-accent file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-on-accent"
         />
         {file && (
           <p className="mt-2 rounded border border-accent/30 bg-accent/10 px-2 py-1 font-mono text-xs text-accent">
@@ -333,7 +341,7 @@ export function VideoUploadPanel({
             value={visibleArea}
             onChange={(e) => setVisibleArea(e.target.value)}
             placeholder="e.g. 120 (street 12 m × 10 m). Empty = use venue zone areas"
-            className="mt-1 block w-full rounded border border-accent/30 bg-white/60 px-2 py-1 font-mono text-xs text-ink"
+            className="mt-1 block w-full rounded border border-accent/30 bg-soft px-2 py-1 font-mono text-xs text-ink"
           />
           <span className="mt-1 block">
             Close-up cameras see only part of a zone. Enter the ground area the camera really covers so
@@ -491,10 +499,10 @@ export function VideoUploadPanel({
                     <div className="font-mono text-[10px] opacity-80">Zone {code}</div>
                     <div className="text-sm font-semibold text-ink">
                       {z.latest_count} ppl
-                      {risk ? ` · ${risk.dcrs.toFixed(0)} ${band.toUpperCase()}` : ""}
+                      {risk ? ` · ${risk.dcrs?.toFixed(0)} ${band.toUpperCase()}` : ""}
                     </div>
                     <div className="font-mono text-[10px] text-mist">
-                      dens {z.density.toFixed(2)} · spd {(z.mean_speed ?? 0).toFixed(2)}
+                      dens {z.density?.toFixed(2)} · spd {(z.mean_speed ?? 0)?.toFixed(2)}
                     </div>
                   </div>
                 );
@@ -505,7 +513,7 @@ export function VideoUploadPanel({
           <div className="max-h-28 overflow-auto font-mono text-[10px] text-ink/75">
             {(lastResult.timeline || []).slice(0, 20).map((p) => (
               <div key={p.frame_index}>
-                t={p.time_sec.toFixed(1)}s · {lastResult.backend === "density-map" ? "people" : "tracks"}={p.count}
+                t={p.time_sec?.toFixed(1)}s · {lastResult.backend === "density-map" ? "people" : "tracks"}={p.count}
                 {p.zone_counts
                   ? ` · ${Object.entries(p.zone_counts)
                       .map(([k, v]) => `${k}:${v}`)

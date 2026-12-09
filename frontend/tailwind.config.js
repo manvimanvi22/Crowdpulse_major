@@ -1,30 +1,34 @@
 /** @type {import('tailwindcss').Config} */
+// Every colour is a CSS variable (RGB triplet) so light/dark themes swap without touching components.
+const v = (name) => `rgb(var(--c-${name}) / <alpha-value>)`;
+
 module.exports = {
   content: ["./src/**/*.{js,ts,jsx,tsx}"],
   theme: {
     extend: {
       colors: {
-        ink: "#0f2a3d",
-        soft: "#dff0f6",
-        panel: "#f7fcff",
-        line: "#9ec4d8",
-        mist: "#4a6678",
-        canvas: "#c8e8f0",
+        canvas: v("canvas"),
+        panel: v("panel"),
+        soft: v("soft"),
+        line: v("line"),
+        ink: v("ink"),
+        mist: v("mist"),
+        accent: v("accent"),
+        "on-accent": v("on-accent"),
+        teal: v("teal"),
+        amber: v("amber"),
+        coral: v("coral"),
+        sky: v("sky"),
         signal: {
-          green: "#12a454",
-          yellow: "#e0a100",
-          orange: "#f06a12",
-          red: "#e11d2e",
+          green: v("green"),
+          yellow: v("yellow"),
+          orange: v("orange"),
+          red: v("red"),
         },
-        accent: "#0b7fd4",
-        teal: "#00a896",
-        amber: "#f5a524",
-        coral: "#ff6b4a",
-        sky: "#38bdf8",
       },
       fontFamily: {
-        sans: ["IBM Plex Sans", "Segoe UI", "sans-serif"],
-        mono: ["IBM Plex Mono", "Consolas", "monospace"],
+        sans: ["IBM Plex Sans", "Segoe UI", "system-ui", "sans-serif"],
+        mono: ["IBM Plex Mono", "ui-monospace", "Consolas", "monospace"],
       },
     },
   },

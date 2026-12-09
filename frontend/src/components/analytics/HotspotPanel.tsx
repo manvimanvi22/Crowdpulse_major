@@ -1,78 +1,112 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchHotspots, HotspotRow } from "@/services/api";
+import { useEffect, useMemo, useState } from "react";
+import { getApiBase } from "@/services/api";
+import { getToken } from "@/services/auth";
 
-function bandClass(band?: string): string {
-  if (band === "red") return "text-signal-red";
-  if (band === "orange") return "text-signal-orange";
-  if (band === "yellow") return "text-signal-yellow";
-  return "text-signal-green";
-}
+type Props = {
+  videoId?: string | null;
+  annotatedUrl?: string | null;
+  previewUrl?: string | null;
+  maxCount?: number | null;
+  uniqueTracks?: number | null;
+  filename?: string | null;
+  tall?: boolean;
+};
 
-export function HotspotPanel() {
-  const [rows, setRows] = useState<HotspotRow[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+/**
+ * Prominent YOLO proof player: numbered boxes + people-in-frame banner.
+ */
+export function DetectionProofPlayer({
+  videoId,
+  annotatedUrl,
+  previewUrl,
+  maxCount,
+  filename,
+  tall = false,
+}: Props) {
+  const token = typeof window !== "undefined" ? getToken() : null;
+  const [failed, setFailed] = useState(false);
+  const bust = "v=h264";
+
+  const withAuth = (url: string | null | undefined) => {
+    if (!url || !token) return null;
+    const base = url.startsWith("http") ? url : `${getApiBase()}${url}`;
+    const join = base.includes("?") ? "&" : "?";
+    return `${base}${join}token=${encodeURIComponent(token)}&${bust}`;
+  };
+
+  const annSrc = useMemo(() => withAuth(annotatedUrl || null), [annotatedUrl, token]);
+  const posterSrc = useMemo(() => withAuth(previewUrl || null), [previewUrl, token]);
 
   useEffect(() => {
-    let alive = true;
-    const load = () => {
-      fetchHotspots()
-        .then((d) => {
-          if (!alive) return;
-          setRows(d.hotspots || []);
-          setError(null);
-        })
-        .catch(() => {
-          if (!alive) return;
-          setError("Hotspots unavailable");
-          setRows([]);
-        })
-        .finally(() => {
-          if (alive) setLoading(false);
-        });
-    };
-    load();
-    const id = window.setInterval(load, 8000);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
-  }, []);
+    setFailed(false);
+  }, [annSrc]);
+
+  if (!annSrc && !posterSrc) {
+    return (
+      <div className="panel flex min-h-[280px] flex-col items-center justify-center p-8 text-center">
+        <h2 className="text-sm font-semibold text-ink">No analysed footage yet</h2>
+        <p className="mt-1 max-w-md text-sm text-mist">
+          Upload a CCTV clip in Video Upload. The annotated result (person boxes, or a density heatmap for
+          dense crowds) appears here.
+        </p>
+        <a href="/upload" className="mt-4 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:brightness-110">
+          Upload a video
+        </a>
+      </div>
+    );
+  }
+
+  const playable = !!annSrc && !failed;
 
   return (
-    <div className="flex max-h-[200px] flex-col overflow-hidden">
-      <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="font-mono text-[10px] uppercase tracking-wider text-mist">Hotspot ranking</h3>
-        <span className="font-mono text-[10px] text-mist">{loading ? "…" : `${rows.length} zones`}</span>
+    <div className="panel overflow-hidden p-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-ink">Latest analysed footage</h2>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-mist">{filename || "CCTV clip"}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="chip">
+            peak <b className="font-mono text-ink">{maxCount != null ? maxCount?.toLocaleString() : "—"}</b> people
+          </span>
+          <span className="chip hidden sm:inline-flex">
+            red = packed · banner = count in frame
+          </span>
+        </div>
       </div>
-      {error && <p className="mb-1 text-[11px] text-signal-orange">{error}</p>}
-      <div className="min-h-0 flex-1 space-y-1 overflow-auto">
-        {rows.map((r) => (
-          <div
-            key={r.zone_code}
-            className="rounded border border-line/70 bg-soft/40 px-2 py-1.5"
-            title={r.recommendation}
+
+      <div className="bg-black">
+        {playable ? (
+          <video
+            key={annSrc}
+            className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full bg-black object-contain`}
+            controls
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            poster={posterSrc || undefined}
+            src={annSrc}
+            onError={() => setFailed(true)}
           >
-            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-              <span className="text-ink/90">
-                <span className="text-mist">#{r.rank}</span> {r.zone_code} · {r.zone_name}
-              </span>
-              <span className={bandClass(r.band)}>{(r.band || "").toUpperCase()}</span>
-            </div>
-            <div className="mt-0.5 flex justify-between font-mono text-[10px] text-mist">
-              <span>hist {(r.historical_score * 100).toFixed(0)}%</span>
-              <span>
-                DCRS {r.current_dcrs.toFixed(0)} · dens {r.current_density.toFixed(1)}
-              </span>
-            </div>
-          </div>
-        ))}
-        {!loading && !rows.length && !error && (
-          <p className="text-xs text-mist">No hotspot data yet.</p>
+            <source src={annSrc} type="video/mp4" />
+          </video>
+        ) : (
+          posterSrc && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={posterSrc} alt="Annotated frame" className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full object-contain`} />
+          )
         )}
       </div>
+
+      {failed && (
+        <p className="border-t border-line px-4 py-2 text-xs text-signal-orange">
+          This browser could not play the clip, so the still frame is shown instead.
+        </p>
+      )}
     </div>
   );
 }

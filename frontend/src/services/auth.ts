@@ -82,10 +82,17 @@ export async function fetchMe(): Promise<AuthUser> {
   const token = getToken();
   if (!token) throw new Error("Not signed in");
 
-  const res = await fetch(`${API}/api/v1/auth/me`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${API}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+    });
+  } catch {
+    // Backend unreachable: clear the token so /login does not bounce back to / in a loop
+    clearSession();
+    throw new Error(`Cannot reach CrowdPulse API at ${API}. Is the backend running?`);
+  }
   if (!res.ok) {
     clearSession();
     throw new Error("Session expired. Please sign in again.");

@@ -11,6 +11,7 @@ type Props = {
   maxCount?: number | null;
   uniqueTracks?: number | null;
   filename?: string | null;
+  tall?: boolean;
 };
 
 /**
@@ -21,8 +22,8 @@ export function DetectionProofPlayer({
   annotatedUrl,
   previewUrl,
   maxCount,
-  uniqueTracks,
   filename,
+  tall = false,
 }: Props) {
   const token = typeof window !== "undefined" ? getToken() : null;
   const [failed, setFailed] = useState(false);
@@ -44,76 +45,68 @@ export function DetectionProofPlayer({
 
   if (!annSrc && !posterSrc) {
     return (
-      <div className="panel panel-teal p-4">
-        <h2 className="section-label text-sm font-semibold text-ink">Detection Proof</h2>
-        <p className="mt-2 text-sm text-mist">
-          Run <span className="font-medium text-ink">One-Click Full Pipeline</span> on a CCTV clip
-          (admin). An annotated video (person boxes, or a density heatmap for dense crowds) will appear here.
+      <div className="panel flex min-h-[280px] flex-col items-center justify-center p-8 text-center">
+        <h2 className="text-sm font-semibold text-ink">No analysed footage yet</h2>
+        <p className="mt-1 max-w-md text-sm text-mist">
+          Upload a CCTV clip in Video Upload. The annotated result (person boxes, or a density heatmap for
+          dense crowds) appears here.
         </p>
+        <a href="/upload" className="mt-4 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:brightness-110">
+          Upload a video
+        </a>
       </div>
     );
   }
 
+  const playable = !!annSrc && !failed;
+
   return (
-    <div className="panel panel-teal overflow-hidden p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-accent/10 px-3 py-2">
-        <div>
-          <h2 className="section-label text-sm font-semibold text-ink">Detection Proof</h2>
-          <p className="mt-0.5 font-mono text-[10px] text-mist">
-            {filename || "CCTV"} · boxes + #ID (sparse scenes) or density heatmap (dense crowds) · live count banner
-          </p>
+    <div className="panel overflow-hidden p-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-ink">Latest analysed footage</h2>
+          <p className="mt-0.5 truncate font-mono text-[11px] text-mist">{filename || "CCTV clip"}</p>
         </div>
-        <div className="font-mono text-[11px] text-accent">
-          max {maxCount ?? "—"} ppl · {uniqueTracks ?? "—"} people/tracks
-          {videoId ? ` · ${videoId.slice(0, 8)}…` : ""}
+        <div className="flex items-center gap-2">
+          <span className="chip">
+            peak <b className="font-mono text-ink">{maxCount != null ? maxCount?.toLocaleString() : "—"}</b> people
+          </span>
+          <span className="chip hidden sm:inline-flex">
+            red = packed · banner = count in frame
+          </span>
         </div>
       </div>
 
-      {/* Always show still proof first so boxes are visible even if video codec fails */}
-      {posterSrc && (
-        <div className="border-b border-line bg-black">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={posterSrc}
-            alt="Annotated detection frame"
-            className="max-h-[320px] w-full object-contain"
-          />
-          <p className="bg-soft/90 px-3 py-1 font-mono text-[10px] text-mist">
-            Still frame proof (boxes + IDs, or density heatmap for dense crowds). Playable clip below.
-          </p>
-        </div>
-      )}
+      <div className="bg-black">
+        {playable ? (
+          <video
+            key={annSrc}
+            className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full bg-black object-contain`}
+            controls
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="auto"
+            poster={posterSrc || undefined}
+            src={annSrc}
+            onError={() => setFailed(true)}
+          >
+            <source src={annSrc} type="video/mp4" />
+          </video>
+        ) : (
+          posterSrc && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={posterSrc} alt="Annotated frame" className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full object-contain`} />
+          )
+        )}
+      </div>
 
-      {annSrc && !failed ? (
-        <video
-          key={annSrc}
-          className="max-h-[360px] w-full bg-black object-contain"
-          controls
-          autoPlay
-          muted
-          playsInline
-          preload="auto"
-          poster={posterSrc || undefined}
-          src={annSrc}
-          onError={() => setFailed(true)}
-        >
-          <source src={annSrc} type="video/mp4" />
-        </video>
-      ) : (
-        !posterSrc && (
-          <p className="p-4 text-sm text-signal-orange">Annotated media failed to load. Re-run pipeline.</p>
-        )
-      )}
-
-      {failed && posterSrc && (
-        <p className="border-t border-line px-3 py-2 text-xs text-signal-orange">
-          Video codec blocked in browser — still frame above still shows numbered detections.
+      {failed && (
+        <p className="border-t border-line px-4 py-2 text-xs text-signal-orange">
+          This browser could not play the clip, so the still frame is shown instead.
         </p>
       )}
-
-      <p className="border-t border-line px-3 py-2 font-mono text-[10px] text-mist">
-        Sparse scenes: each person is boxed and numbered. Dense crowds: heatmap shows density (red = packed). Banner shows the count in that frame.
-      </p>
     </div>
   );
 }

@@ -53,7 +53,7 @@ export function DecisionQueue({ alerts, onAcked }: Props) {
   };
 
   return (
-    <div className="panel panel-alert max-h-[420px] overflow-auto p-3">
+    <div className="panel panel-alert max-h-[calc(100vh-9rem)] min-h-[420px] overflow-auto p-3">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="section-label text-sm font-semibold text-ink">Decision Queue</h2>
         <span className="font-mono text-[10px] text-mist">GB · Accept / Dismiss</span>
@@ -88,7 +88,7 @@ export function DecisionQueue({ alerts, onAcked }: Props) {
                     Zone {a.zone_code}
                     {band ? ` · ${band.toUpperCase()}` : ""}
                   </span>
-                  <span>DCRS {a.dcrs.toFixed(0)}</span>
+                  <span>DCRS {a.dcrs?.toFixed(0)}</span>
                 </div>
                 {labels.length > 0 && (
                   <div className="mb-1 flex flex-wrap gap-1">

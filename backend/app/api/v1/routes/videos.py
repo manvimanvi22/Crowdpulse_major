@@ -2,24 +2,42 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    UploadFile,
+)
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.entities.batch import BatchJobResponse, BatchVideoItemOut
+
 from app.api.deps import AuthUser, get_current_user, require_admin, require_operator
 from app.core.config import settings
 from app.infrastructure.persistence.database import get_db
-from app.infrastructure.persistence.models import DetectionRunModel, VideoAssetModel
+from app.infrastructure.persistence.models import (
+    BatchJobModel,
+    BatchVideoItemModel,
+    DetectionRunModel,
+    VideoAssetModel,
+    ZoneModel,
+)
 from app.infrastructure.persistence.seed import VENUE_ID
 from app.infrastructure.storage.video_storage import LocalVideoStorage, VideoStorageError
 from app.application.use_cases.process_video import ProcessVideoUseCase
+from app.application.use_cases.batch_video_processor import run_batch_job
 from app.ai.perception.detector import detector_status
 
 logger = logging.getLogger(__name__)
@@ -96,6 +114,172 @@ async def upload_video(
     await db.commit()
     await db.refresh(row)
     return _to_out(row)
+
+
+@router.post("/batch-upload", response_model=BatchJobResponse)
+async def batch_upload_videos(
+    background_tasks: BackgroundTasks,
+    files: list[UploadFile] = File(...),
+    manifest: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+    _: AuthUser = Depends(require_operator),
+):
+    """Upload 1–8 CCTV videos and assign one video to each venue zone."""
+
+    if not 1 <= len(files) <= 8:
+        raise HTTPException(
+            status_code=400,
+            detail="Batch upload must contain between 1 and 8 files.",
+        )
+
+    try:
+        assignments = json.loads(manifest)
+    except (json.JSONDecodeError, TypeError) as exc:
+        raise HTTPException(status_code=400, detail="Invalid manifest JSON.") from exc
+
+    if not isinstance(assignments, dict):
+        raise HTTPException(
+            status_code=400,
+            detail="Manifest must be a JSON object mapping filenames to zone codes.",
+        )
+
+    filenames = [file.filename or "" for file in files]
+    missing = [name for name in filenames if name not in assignments]
+    if missing:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Missing zone assignment for: {', '.join(missing)}",
+        )
+
+    assigned_zones = [str(assignments[name]).strip() for name in filenames]
+
+    zone_counts = {}
+    for zone_code in assigned_zones:
+        zone_counts[zone_code] = zone_counts.get(zone_code, 0) + 1
+
+    duplicates = [
+        zone_code for zone_code, count in zone_counts.items() if count > 1
+    ]
+    if duplicates:
+        zone_code = duplicates[0]
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Duplicate zone assignment: "
+                f"Zone '{zone_code}' is assigned to multiple videos."
+            ),
+        )
+
+    zone_result = await db.execute(
+        select(ZoneModel.code).where(ZoneModel.venue_id == VENUE_ID)
+    )
+    valid_zones = set(zone_result.scalars().all())
+
+    for zone_code in assigned_zones:
+        if zone_code not in valid_zones:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown zone code '{zone_code}' in venue topology.",
+            )
+
+    saved_files = []
+    try:
+        for upload in files:
+            saved_files.append(await storage.save_upload(upload))
+    except VideoStorageError as exc:
+        for saved in saved_files:
+            Path(saved["storage_path"]).unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        for saved in saved_files:
+            Path(saved["storage_path"]).unlink(missing_ok=True)
+        logger.exception("Batch upload failed")
+        raise HTTPException(
+            status_code=500,
+            detail=f"Batch upload failed: {exc}",
+        ) from exc
+
+    batch_id = uuid4()
+    job = BatchJobModel(
+        id=batch_id,
+        venue_id=VENUE_ID,
+        status="pending",
+        total_files=len(saved_files),
+        estimated_time_s=0.0,
+        completed_files=0,
+        failed_files=0,
+    )
+    db.add(job)
+
+    items = []
+    try:
+        for saved in saved_files:
+            zone_code = str(
+                assignments[saved["original_filename"]]
+            ).strip()
+
+            item = BatchVideoItemModel(
+                id=saved["id"],
+                batch_id=batch_id,
+                original_filename=saved["original_filename"],
+                stored_filename=saved["stored_filename"],
+                storage_path=saved["storage_path"],
+                zone_code=zone_code,
+                status="pending",
+                progress=0.0,
+                frame_count=0,
+                processed_frames=0,
+                count=0,
+                density=0.0,
+            )
+            db.add(item)
+            items.append(item)
+
+        await db.commit()
+        for item in items:
+            await db.refresh(item)
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        for saved in saved_files:
+            Path(saved["storage_path"]).unlink(missing_ok=True)
+        logger.exception("Could not persist batch upload")
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save batch upload records.",
+        ) from exc
+
+    background_tasks.add_task(run_batch_job, batch_id, VENUE_ID)
+
+    return BatchJobResponse(
+        batch_id=str(batch_id),
+        status=job.status,
+        total_files=job.total_files,
+        completed_files=job.completed_files,
+        failed_files=job.failed_files,
+        estimated_time_s=job.estimated_time_s,
+        error=job.error,
+        created_at=job.created_at.isoformat() if job.created_at else None,
+        completed_at=job.completed_at.isoformat() if job.completed_at else None,
+        items=[
+            BatchVideoItemOut(
+                id=str(item.id),
+                original_filename=item.original_filename,
+                stored_filename=item.stored_filename,
+                zone_code=item.zone_code,
+                status=item.status,
+                progress=item.progress,
+                frame_count=item.frame_count,
+                processed_frames=item.processed_frames,
+                density=item.density,
+                count=item.count,
+                error=item.error,
+                created_at=item.created_at.isoformat() if item.created_at else None,
+                completed_at=item.completed_at.isoformat() if item.completed_at else None,
+            )
+            for item in items
+        ],
+    )
+
 
 
 @router.get("/", response_model=list[VideoOut])

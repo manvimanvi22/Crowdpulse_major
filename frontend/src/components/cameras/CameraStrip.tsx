@@ -12,12 +12,12 @@ export function CameraStrip({ cameras }: { cameras: Camera[] }) {
   }
 
   return (
-    <div className="panel panel-teal p-3">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="section-label text-sm font-semibold text-ink">Camera Network</h2>
-        <span className="font-mono text-xs text-mist">{cameras.length} feeds · ingest via CCTV upload</span>
+    <div className="panel p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-ink">Camera network</h2>
+        <span className="font-mono text-[11px] text-mist">{cameras.length} feeds</span>
       </div>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2">
         {cameras.map((cam) => (
           <div
             key={cam.id}
