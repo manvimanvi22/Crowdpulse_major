@@ -46,6 +46,14 @@ class TwinStateStore:
         self.decisions = []
         self._initialize_no_data_cards()
 
+    def update_venue(self, venue: dict) -> None:
+        """Apply edited venue details without losing live scores or alerts."""
+        self.venue = venue
+        zones = self.zone_meta_by_id()
+        for zone_id, card in self.latest_risks.items():
+            if zone_id in zones:
+                card["zone"] = zones[zone_id]
+
     def reset_all_to_no_data(self) -> None:
         self.metrics.clear()
         self.alerts.clear()

@@ -65,7 +65,7 @@ export default function OverviewPage() {
           <h2 className="font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl">
             {greeting}, {user.full_name}
           </h2>
-          <p className="mt-0.5 text-sm text-mist">{venue?.name || "Loading venue…"} at a glance.</p>
+          <p className="mt-0.5 text-sm text-mist">{venue ? [venue.name, venue.location].filter(Boolean).join(", ") : "Loading venue…"} at a glance.</p>
         </div>
         <span className="chip">{now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span>
       </div>

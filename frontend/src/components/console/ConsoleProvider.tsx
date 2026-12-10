@@ -43,6 +43,8 @@ type ConsoleState = {
   onTwinInvalidate: (hint?: TwinSnapshot | null) => Promise<void>;
   onDetectionReady: (p: DetectionProof) => void;
   onAlertAcked: (alert: TwinSnapshot["alerts"][number]) => void;
+  onVenueSaved: (venue: Venue) => void;
+  onProfileSaved: (user: AuthUser) => void;
 };
 
 /** The API can return null numbers for a zone that has not been analysed yet; show them as 0 instead of crashing. */
@@ -148,6 +150,14 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
+  const onVenueSaved = useCallback(
+    (v: Venue) => {
+      setVenue(v);
+      void onTwinInvalidate();
+    },
+    [onTwinInvalidate],
+  );
+
   // ── restore the latest annotated clip after a refresh ──
   useEffect(() => {
     if (!user) return;
@@ -233,6 +243,8 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
         onTwinInvalidate,
         onDetectionReady,
         onAlertAcked,
+        onVenueSaved,
+        onProfileSaved: setUser,
       }}
     >
       {children}

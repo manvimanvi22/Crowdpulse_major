@@ -177,7 +177,7 @@ async def generate_incident_report(
     else:
         ctx = IncidentContext(
             event_name=body.event_name or "Championship Final 2026",
-            venue_name=body.venue_name or "Aether Arena",
+            venue_name=body.venue_name or twin_store.venue.get("name") or "Aether Arena",
             timeline=body.timeline
             or [
                 {"t": "18:42", "event": "Zone B entered Orange band"},

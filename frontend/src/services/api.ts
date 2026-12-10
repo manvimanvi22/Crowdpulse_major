@@ -1,4 +1,4 @@
-import { clearSession, getToken } from "@/services/auth";
+import { clearSession, getToken, type AuthUser } from "@/services/auth";
 
 export type RiskBand = "green" | "yellow" | "orange" | "red" | "unmonitored";
 
@@ -87,6 +87,7 @@ export type Venue = {
   id: string;
   name: string;
   timezone: string;
+  location?: string;
   zones: Array<{
     id: string;
     code: string;
@@ -190,6 +191,24 @@ export async function fetchHealth(): Promise<HealthStatus> {
 
 export async function fetchDemoVenue(): Promise<Venue> {
   return request<Venue>("/api/v1/venues/demo");
+}
+
+export type VenueUpdate = {
+  name: string;
+  location: string;
+  timezone: string;
+  zones: Array<{ id: string; name: string; area_m2: number; capacity: number }>;
+  cameras: Array<{ id: string; is_active: boolean }>;
+};
+
+export async function updateVenue(body: VenueUpdate): Promise<Venue> {
+  return request<Venue>("/api/v1/venues/demo", { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export type ProfileUpdate = { full_name: string; organization: string; unit: string };
+
+export async function updateProfile(body: ProfileUpdate): Promise<AuthUser> {
+  return request<AuthUser>("/api/v1/auth/me", { method: "PATCH", body: JSON.stringify(body) });
 }
 
 export async function fetchTwinSnapshot(): Promise<TwinSnapshot> {

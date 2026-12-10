@@ -28,6 +28,12 @@ class UserOut(BaseModel):
     unit: str
 
 
+class ProfileUpdate(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=200)
+    organization: str = Field(..., min_length=2, max_length=200)
+    unit: str = Field(..., min_length=2, max_length=120)
+
+
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
@@ -71,4 +77,28 @@ async def me(user: AuthUser = Depends(get_current_user)):
         role=user.role,
         organization=user.organization,
         unit=user.unit,
+    )
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(
+    body: ProfileUpdate,
+    user: AuthUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Let a signed-in person correct their own name, organisation and unit."""
+    result = await db.execute(select(UserModel).where(UserModel.username == user.username))
+    account = result.scalar_one_or_none()
+    if not account:
+        raise HTTPException(status_code=404, detail="Account not found")
+    account.full_name = body.full_name.strip()
+    account.organization = body.organization.strip()
+    account.unit = body.unit.strip()
+    await db.commit()
+    return UserOut(
+        username=account.username,
+        full_name=account.full_name,
+        role=account.role,
+        organization=account.organization,
+        unit=account.unit,
     )
