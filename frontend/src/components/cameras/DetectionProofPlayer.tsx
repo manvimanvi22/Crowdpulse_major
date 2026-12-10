@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { Empty, Section } from "@/components/console/ui";
 import { getApiBase } from "@/services/api";
 import { getToken } from "@/services/auth";
 
@@ -45,43 +47,41 @@ export function DetectionProofPlayer({
 
   if (!annSrc && !posterSrc) {
     return (
-      <div className="panel flex min-h-[280px] flex-col items-center justify-center p-8 text-center">
-        <h2 className="text-sm font-semibold text-ink">No analysed footage yet</h2>
-        <p className="mt-1 max-w-md text-sm text-mist">
-          Upload a CCTV clip in Video Upload. The annotated result (person boxes, or a density heatmap for
-          dense crowds) appears here.
-        </p>
-        <a href="/upload" className="mt-4 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:brightness-110">
-          Upload a video
-        </a>
-      </div>
+      <Section title="Latest footage" className="h-full">
+        <Empty
+          title="No analysed footage yet"
+          action={
+            <Link href="/upload" className="btn-primary">
+              Upload a clip
+            </Link>
+          }
+        >
+          The annotated video, with person boxes or a density heatmap, appears here.
+        </Empty>
+      </Section>
     );
   }
 
   const playable = !!annSrc && !failed;
+  const size = `mx-auto w-full object-contain ${tall ? "max-h-[70vh]" : "max-h-[460px]"}`;
 
   return (
-    <div className="panel overflow-hidden p-0">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-ink">Latest analysed footage</h2>
-          <p className="mt-0.5 truncate font-mono text-[11px] text-mist">{filename || "CCTV clip"}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="chip">
-            peak <b className="font-mono text-ink">{maxCount != null ? maxCount?.toLocaleString() : "—"}</b> people
-          </span>
-          <span className="chip hidden sm:inline-flex">
-            red = packed · banner = count in frame
-          </span>
-        </div>
-      </div>
-
-      <div className="bg-black">
+    <Section
+      title="Latest footage"
+      hint={<span className="break-all">{filename || "CCTV clip"}</span>}
+      className="h-full"
+      flush
+      action={
+        <span className="chip">
+          Peak <b className="text-ink">{maxCount != null ? maxCount.toLocaleString() : "—"}</b> people
+        </span>
+      }
+    >
+      <div className="flex h-full items-center bg-black">
         {playable ? (
           <video
             key={annSrc}
-            className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full bg-black object-contain`}
+            className={`aspect-video ${size}`}
             controls
             autoPlay
             muted
@@ -91,22 +91,19 @@ export function DetectionProofPlayer({
             poster={posterSrc || undefined}
             src={annSrc}
             onError={() => setFailed(true)}
-          >
-            <source src={annSrc} type="video/mp4" />
-          </video>
+          />
         ) : (
           posterSrc && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={posterSrc} alt="Annotated frame" className={`mx-auto ${tall ? "max-h-[72vh]" : "max-h-[520px]"} w-full object-contain`} />
+            <img src={posterSrc} alt="Annotated frame" className={size} />
           )
         )}
       </div>
-
       {failed && (
         <p className="border-t border-line px-4 py-2 text-xs text-signal-orange">
           This browser could not play the clip, so the still frame is shown instead.
         </p>
       )}
-    </div>
+    </Section>
   );
 }

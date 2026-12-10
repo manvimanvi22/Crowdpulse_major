@@ -160,10 +160,8 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
             const d = await fetchDetections(v.id);
             const ann = d.annotated_url || (d.summary?.annotated_url as string | undefined) || null;
             if (!ann) continue;
-            const prev =
-              d.preview_url ||
-              (d.summary?.preview_url as string | undefined) ||
-              `/api/v1/videos/${v.id}/preview`;
+            // The API only reports a preview when the still frame exists on disk.
+            const prev = d.preview_url || (d.summary?.preview_url as string | undefined) || null;
             if (!alive) return;
             setProof({
               videoId: v.id,
@@ -208,7 +206,8 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
 
   if (!user) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-mist">
+      <div className="cp-console flex flex-col items-center justify-center gap-3 text-sm text-mist">
+        <span className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-accent" aria-hidden />
         Checking control-room session…
       </div>
     );

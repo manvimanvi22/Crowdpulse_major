@@ -1,232 +1,114 @@
-
 "use client";
 
 import type { TwinZoneCard } from "@/services/api";
-import { BAND_BG, BAND_TEXT, BandBadge, Empty } from "@/components/console/ui";
+import { BAND_BG, BAND_TEXT, BandBadge, Empty, Section } from "@/components/console/ui";
 
 const LABELS: Record<string, string> = {
   density_norm: "Crowd density vs safe capacity",
   speed_drop: "Walking speed drop",
   opposing_flow: "Opposing movement",
-  group_cohesion: "Dense group formation",
+  group_cohesion: "Dense groups forming",
   abnormal_motion: "Abnormal motion",
   exit_pressure: "Exit queue pressure",
-  weather_factor: "Weather impact",
-  time_prior: "Event-phase prior",
-  historical_hotspot: "Historical hotspot",
+  weather_factor: "Weather",
+  time_prior: "Event phase congestion",
+  historical_hotspot: "Known hotspot",
   emergency_flag: "Active emergency",
   forecast_surge: "Predicted surge",
 };
 
-function Stat({
-  label,
-  value,
-  unit,
-}: {
-  label: string;
-  value: string;
-  unit?: string;
-}) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-line bg-soft/40 px-3 py-2.5">
-      <div className="text-[11px] uppercase tracking-wider text-mist">
-        {label}
-      </div>
-      <div className="mt-0.5 font-mono text-base font-semibold text-ink">
-        {value}
-        {unit && (
-          <span className="ml-1 text-[11px] font-normal text-mist">
-            {unit}
-          </span>
-        )}
-      </div>
+    <div className="rounded-lg border border-line bg-soft/60 p-3">
+      <dt className="text-xs text-mist">{label}</dt>
+      <dd className="mt-0.5 font-display text-2xl font-semibold leading-tight text-ink">{value}</dd>
     </div>
   );
 }
 
-export function ZoneDetailPanel({
-  zone,
-}: {
-  zone: TwinZoneCard | null;
-}) {
+const num = (v: unknown) => Number(v ?? 0);
+
+export function ZoneDetailPanel({ zone }: { zone: TwinZoneCard | null }) {
   if (!zone) {
     return (
-      <div className="panel">
-        <Empty title="Select a zone">
-          Click a zone on the twin to see its live metrics and why it scored
-          what it did.
-        </Empty>
-      </div>
+      <Section title="Zone details">
+        <Empty title="Select a zone">Choose a zone on the map to see its numbers and why it scored what it did.</Empty>
+      </Section>
     );
   }
 
-  const risk = zone.risk;
-  const metrics = zone.metrics;
-  const explanation = zone.explanation;
-
-  const band = risk?.band || "green";
-
-  const contribs = [...(explanation?.contributions ?? [])]
-    .filter(
-      (c) => c && Number.isFinite(Number(c.contribution))
-    )
-    .sort(
-      (a, b) =>
-        Math.abs(Number(b.contribution)) -
-        Math.abs(Number(a.contribution))
-    )
+  const band = zone.risk?.band || "green";
+  const contribs = [...(zone.explanation?.contributions ?? [])]
+    .filter((c) => c && Number.isFinite(Number(c.contribution)))
+    .sort((a, b) => Math.abs(Number(b.contribution)) - Math.abs(Number(a.contribution)))
     .slice(0, 6);
-
-  const max = Math.max(
-    ...contribs.map((c) => Math.abs(Number(c.contribution))),
-    0.01
-  );
-
+  const max = Math.max(0.01, ...contribs.map((c) => Math.abs(Number(c.contribution))));
   const forecast = Object.entries(zone.forecast_density ?? {});
+  const exits = zone.zone.exits ?? [];
 
   return (
-    <div className="panel">
-      <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
-        <div className="min-w-0">
-          <div className="text-xs text-mist">
-            Zone {zone.zone.code}
-          </div>
-          <h2 className="truncate text-base font-semibold text-ink">
-            {zone.zone.name}
-          </h2>
-        </div>
-
-        <div className="text-right">
-          <div
-            className={`font-mono text-3xl font-semibold leading-none ${
-              BAND_TEXT[band] || "text-ink"
-            }`}
-          >
-            {Number(risk?.dcrs ?? 0).toFixed(0)}
-          </div>
-          <div className="mt-1.5">
-            <BandBadge band={band} />
-          </div>
-        </div>
+    <Section
+      title={zone.zone.name}
+      hint={`Zone ${zone.zone.code}${exits.length ? `, exits ${exits.join(" and ")}` : ""}`}
+      action={<BandBadge band={band} />}
+    >
+      <div className="flex items-baseline gap-2">
+        <span className={`font-display text-5xl font-bold leading-none ${BAND_TEXT[band] || "text-ink"}`}>
+          {band === "unmonitored" ? "—" : num(zone.risk?.dcrs).toFixed(0)}
+        </span>
+        <span className="text-sm text-mist">{band === "unmonitored" ? "not analysed yet" : "risk score out of 100"}</span>
       </div>
 
-      <div className="space-y-5 p-5">
-        <div className="grid grid-cols-2 gap-2.5">
-          <Stat
-            label="People"
-            value={Number(metrics?.count ?? 0).toLocaleString()}
-          />
+      <dl className="mt-4 grid grid-cols-2 gap-2">
+        <Stat label="People" value={num(zone.metrics?.count).toLocaleString()} />
+        <Stat label="Density per m²" value={num(zone.metrics?.density).toFixed(2)} />
+        <Stat label="Walking speed (m/s)" value={num(zone.metrics?.mean_speed).toFixed(2)} />
+        <Stat label="Opposing flow" value={num(zone.metrics?.opposing_flow).toFixed(2)} />
+        {zone.zone.area_m2 != null && <Stat label="Area (m²)" value={num(zone.zone.area_m2).toLocaleString()} />}
+        {zone.zone.capacity != null && <Stat label="Capacity" value={num(zone.zone.capacity).toLocaleString()} />}
+      </dl>
 
-          <Stat
-            label="Density"
-            value={Number(metrics?.density ?? 0).toFixed(2)}
-            unit="/m²"
-          />
-
-          <Stat
-            label="Mean speed"
-            value={Number(metrics?.mean_speed ?? 0).toFixed(2)}
-            unit="m/s"
-          />
-
-          <Stat
-            label="Opposing flow"
-            value={Number(metrics?.opposing_flow ?? 0).toFixed(2)}
-          />
-
-          {zone.zone.area_m2 != null && (
-            <Stat
-              label="Area"
-              value={Number(zone.zone.area_m2).toLocaleString()}
-              unit="m²"
-            />
-          )}
-
-          {zone.zone.capacity != null && (
-            <Stat
-              label="Capacity"
-              value={Number(zone.zone.capacity).toLocaleString()}
-            />
-          )}
+      {contribs.length > 0 ? (
+        <div className="mt-5">
+          <h3 className="mb-2.5 text-sm font-semibold text-ink">What drives this score</h3>
+          <ul className="space-y-2.5">
+            {contribs.map((c, i) => {
+              const value = Number(c.contribution);
+              return (
+                <li key={`${c.feature}-${i}`}>
+                  <div className="mb-1 flex justify-between gap-2 text-xs">
+                    <span className="text-ink">{LABELS[c.feature] || c.label || c.feature}</span>
+                    <span className="text-mist">
+                      {value >= 0 ? "+" : ""}
+                      {value.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-line">
+                    <div className={`h-full rounded-full ${BAND_BG[band]}`} style={{ width: `${(Math.abs(value) / max) * 100}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         </div>
+      ) : (
+        zone.explanation?.narrative && (
+          <p className="mt-5 whitespace-pre-line text-sm leading-relaxed text-ink">{zone.explanation.narrative}</p>
+        )
+      )}
 
-        {explanation?.narrative && (
-          <p className="whitespace-pre-line text-sm leading-relaxed text-ink/90">
-            {explanation.narrative}
-          </p>
-        )}
-
-        {contribs.length > 0 && (
-          <div>
-            <h3 className="mb-2.5 text-xs font-medium uppercase tracking-wider text-mist">
-              What drives this score
-            </h3>
-
-            <ul className="space-y-2.5">
-              {contribs.map((c, index) => {
-                const contribution = Number(c.contribution);
-
-                return (
-                  <li key={`${c.feature}-${index}`}>
-                    <div className="mb-1 flex justify-between gap-2 text-xs">
-                      <span className="text-ink">
-                        {c.label || LABELS[c.feature] || c.feature}
-                      </span>
-
-                      <span className="font-mono text-mist">
-                        {contribution >= 0 ? "+" : ""}
-                        {contribution.toFixed(2)}
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 overflow-hidden rounded-full bg-soft">
-                      <div
-                        className={`h-full rounded-full ${
-                          BAND_BG[band] || "bg-accent"
-                        }`}
-                        style={{
-                          width: `${Math.max(
-                            3,
-                            (Math.abs(contribution) / max) * 100
-                          )}%`,
-                        }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+      {forecast.length > 0 && (
+        <div className="mt-5">
+          <h3 className="mb-2 text-sm font-semibold text-ink">Forecast density</h3>
+          <div className="flex flex-wrap gap-2">
+            {forecast.map(([key, value]) => (
+              <span key={key} className="chip">
+                In {key} min <b className="text-ink">{num(value).toFixed(2)}/m²</b>
+              </span>
+            ))}
           </div>
-        )}
-
-        {forecast.length > 0 && (
-          <div>
-            <h3 className="mb-2 text-xs font-medium uppercase tracking-wider text-mist">
-              Forecast density
-            </h3>
-
-            <div className="flex flex-wrap gap-2">
-              {forecast.map(([key, value]) => (
-                <span key={key} className="chip">
-                  {key}{" "}
-                  <b className="font-mono text-ink">
-                    {Number(value).toFixed(2)}
-                  </b>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {(zone.zone.exits ?? []).length > 0 && (
-          <div className="text-xs text-mist">
-            Exits:{" "}
-            <span className="font-mono text-ink">
-              {zone.zone.exits.join(", ")}
-            </span>
-          </div>
-        )}
-      </div>
-    </div>
+        </div>
+      )}
+    </Section>
   );
 }

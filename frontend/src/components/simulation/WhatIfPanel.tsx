@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ApiError, runWhatIf, WhatIfResult } from "@/services/api";
+import { BAND_BG, BandBadge, Empty, Section } from "@/components/console/ui";
 
 const EXIT_OPTIONS = ["", "Gate-A", "Gate-B", "Gate-C", "Gate-D", "Gate-E"];
 const ZONE_OPTIONS = ["", "A", "B", "C", "D"];
@@ -11,13 +12,6 @@ type Props = {
   exits?: string[];
   zoneCodes?: string[];
 };
-
-function bandClass(band?: string): string {
-  if (band === "red") return "text-signal-red";
-  if (band === "orange") return "text-signal-orange";
-  if (band === "yellow") return "text-signal-yellow";
-  return "text-signal-green";
-}
 
 export function WhatIfPanel({ exits, zoneCodes }: Props) {
   const exitChoices = useMemo(() => {
@@ -103,209 +97,134 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
   const rising = typeof delta === "number" && delta > 0.05;
 
   return (
-    <div className="panel panel-amber flex h-full max-h-[520px] flex-col overflow-hidden p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="section-label text-sm font-semibold text-ink">What-If Simulation</h2>
-        <span className="font-mono text-[10px] text-mist">{horizon} min forecast</span>
-      </div>
+    <div className="grid items-start gap-5 xl:grid-cols-12">
+      <Section title="Scenario" hint="Change conditions, then compare with the live venue" className="xl:col-span-5">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs text-mist">Presets</span>
+          <button type="button" onClick={() => onRun("gate-c")} disabled={loading} className="btn-ghost btn-sm">Close Gate-C</button>
+          <button type="button" onClick={() => onRun("rain")} disabled={loading} className="btn-ghost btn-sm">Rain 20 mm/h</button>
+          <button type="button" onClick={() => onRun("vip")} disabled={loading} className="btn-ghost btn-sm">VIP in zone B</button>
+        </div>
 
-      <div className="mb-2 flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={() => onRun("gate-c")}
-          disabled={loading}
-          className="rounded border border-line px-2 py-0.5 font-mono text-[10px] text-mist hover:border-accent/50 hover:text-ink disabled:opacity-50"
-        >
-          Demo: Close Gate-C
-        </button>
-        <button
-          type="button"
-          onClick={() => onRun("rain")}
-          disabled={loading}
-          className="rounded border border-line px-2 py-0.5 font-mono text-[10px] text-mist hover:border-accent/50 hover:text-ink disabled:opacity-50"
-        >
-          Rain 20mm
-        </button>
-        <button
-          type="button"
-          onClick={() => onRun("vip")}
-          disabled={loading}
-          className="rounded border border-line px-2 py-0.5 font-mono text-[10px] text-mist hover:border-accent/50 hover:text-ink disabled:opacity-50"
-        >
-          VIP Zone B
-        </button>
-      </div>
-
-      <div className="space-y-2 text-sm">
-        <label className="block">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-mist">Close exit</span>
-          <select
-            className="mt-1 w-full rounded border border-line bg-soft px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
-            value={closeExit}
-            onChange={(e) => setCloseExit(e.target.value)}
-          >
-            {exitChoices.map((e) => (
-              <option key={e || "none"} value={e}>
-                {e || "None — keep all exits open"}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-4">
           <label className="block">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-mist">Rainfall mm/h</span>
-            <input
-              type="number"
-              min={0}
-              max={80}
-              className="mt-1 w-full rounded border border-line bg-soft px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
-              value={rain}
-              onChange={(e) => setRain(Number(e.target.value))}
-            />
-          </label>
-          <label className="block">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-mist">Horizon</span>
-            <select
-              className="mt-1 w-full rounded border border-line bg-soft px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
-              value={horizon}
-              onChange={(e) => setHorizon(Number(e.target.value))}
-            >
-              {HORIZONS.map((h) => (
-                <option key={h} value={h}>
-                  {h} minutes
+            <span className="field-label">Close an exit</span>
+            <select className="field" value={closeExit} onChange={(e) => setCloseExit(e.target.value)}>
+              {exitChoices.map((e) => (
+                <option key={e || "none"} value={e}>
+                  {e || "None, keep all exits open"}
                 </option>
               ))}
             </select>
           </label>
-        </div>
 
-        <label className="block">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-mist">VIP zone</span>
-          <select
-            className="mt-1 w-full rounded border border-line bg-soft px-2 py-1.5 text-sm text-ink outline-none focus:border-accent"
-            value={vip}
-            onChange={(e) => setVip(e.target.value)}
-          >
-            {zoneChoices.map((z) => (
-              <option key={z || "none"} value={z}>
-                {z ? `Zone ${z}` : "None"}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex items-center gap-2 text-xs text-mist">
-          <input
-            type="checkbox"
-            checked={holdIngress}
-            onChange={(e) => setHoldIngress(e.target.checked)}
-            className="rounded border-line"
-          />
-          Hold ingress at entry zones
-        </label>
-
-        <button
-          type="button"
-          onClick={() => onRun()}
-          disabled={loading}
-          className="w-full rounded bg-accent px-3 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60"
-        >
-          {loading ? "Simulating…" : `Predict next ${horizon} minutes`}
-        </button>
-      </div>
-
-      {error && (
-        <p className="mt-2 rounded border border-signal-red/40 bg-signal-red/10 px-2 py-1.5 text-xs text-signal-red">
-          {error}
-        </p>
-      )}
-
-      {result && (
-        <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-auto border-t border-line pt-3">
-          <p className="text-xs leading-relaxed text-ink/75">{result.narrative}</p>
-
-          <div className="grid grid-cols-3 gap-2 font-mono text-[11px]">
-            <div className="rounded border border-line bg-soft/50 px-2 py-1.5">
-              <div className="text-mist">Peak</div>
-              <div className="text-lg text-ink">{result.predicted_peak_dcrs?.toFixed(1)}</div>
-            </div>
-            <div className="rounded border border-line bg-soft/50 px-2 py-1.5">
-              <div className="text-mist">Baseline</div>
-              <div className="text-lg text-ink">
-                {(result.baseline_peak_dcrs ?? 0)?.toFixed(1)}
-              </div>
-            </div>
-            <div className="rounded border border-line bg-soft/50 px-2 py-1.5">
-              <div className="text-mist">Delta</div>
-              <div className={`text-lg ${rising ? "text-signal-orange" : "text-signal-green"}`}>
-                {typeof delta === "number" ? `${delta > 0 ? "+" : ""}${delta?.toFixed(1)}` : "—"}
-              </div>
-            </div>
-          </div>
-
-          <div className="font-mono text-[11px] text-mist">
-            Congested:{" "}
-            <span className="text-ink/90">
-              {(result.congested_zones || []).join(", ") || "none"}
-            </span>
-          </div>
-
-          {(result.zone_risks || []).length > 0 && (
-            <div>
-              <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-mist">
-                Zone forecast
-              </div>
-              <div className="space-y-1">
-                {(result.zone_risks || []).slice(0, 4).map((z) => (
-                  <div
-                    key={z.zone_code}
-                    className="flex items-center justify-between rounded border border-line/70 bg-soft/40 px-2 py-1 font-mono text-[11px]"
-                  >
-                    <span className="text-ink/90">
-                      {z.zone_code}{" "}
-                      <span className={bandClass(z.band)}>{(z.band || "").toUpperCase()}</span>
-                    </span>
-                    <span className="text-mist">DCRS {z.dcrs?.toFixed(0)}</span>
-                  </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <span className="field-label">Rainfall (mm/h)</span>
+              <input type="number" min={0} max={80} className="field" value={rain} onChange={(e) => setRain(Number(e.target.value))} />
+            </label>
+            <label className="block">
+              <span className="field-label">Look ahead</span>
+              <select className="field" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))}>
+                {HORIZONS.map((h) => (
+                  <option key={h} value={h}>
+                    {h} minutes
+                  </option>
                 ))}
+              </select>
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="field-label">VIP movement</span>
+            <select className="field" value={vip} onChange={(e) => setVip(e.target.value)}>
+              {zoneChoices.map((z) => (
+                <option key={z || "none"} value={z}>
+                  {z ? `Zone ${z}` : "None"}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="flex items-center gap-2.5 text-sm text-ink">
+            <input type="checkbox" checked={holdIngress} onChange={(e) => setHoldIngress(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--c-accent))]" />
+            Hold new entries at entry zones
+          </label>
+
+          <button type="button" onClick={() => onRun()} disabled={loading} className="btn-primary w-full">
+            {loading ? "Simulating…" : `Predict next ${horizon} minutes`}
+          </button>
+        </div>
+        {error && <p className="notice notice-error mt-4" role="alert">{error}</p>}
+      </Section>
+
+      <Section title="Forecast" hint={result ? "Compared with the venue as it is now" : undefined} className="xl:col-span-7">
+        {!result ? (
+          <Empty title={loading ? "Simulating…" : "No forecast yet"}>
+            Choose a preset or set your own conditions to see how risk would change.
+          </Empty>
+        ) : (
+          <div className="space-y-5">
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="rounded-lg border border-line bg-soft/60 p-3">
+                <div className="text-xs text-mist">Now</div>
+                <div className="font-display text-3xl font-semibold text-ink">{(result.baseline_peak_dcrs ?? 0).toFixed(1)}</div>
+              </div>
+              <div className="rounded-lg border border-line bg-soft/60 p-3">
+                <div className="text-xs text-mist">Predicted</div>
+                <div className="font-display text-3xl font-semibold text-ink">{result.predicted_peak_dcrs?.toFixed(1)}</div>
+              </div>
+              <div className="rounded-lg border border-line bg-soft/60 p-3">
+                <div className="text-xs text-mist">Change</div>
+                <div className={`font-display text-3xl font-semibold ${rising ? "text-signal-orange" : "text-signal-green"}`}>
+                  {typeof delta === "number" ? `${delta > 0 ? "+" : ""}${delta.toFixed(1)}` : "—"}
+                </div>
               </div>
             </div>
-          )}
 
-          {(result.recommended_actions || []).length > 0 && (
-            <div>
-              <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-mist">
-                Recommended actions
+            <p className="text-sm leading-relaxed text-ink">{result.narrative}</p>
+            <p className="text-sm text-mist">
+              Congested zones: <span className="font-semibold text-ink">{(result.congested_zones || []).join(", ") || "none"}</span>
+            </p>
+
+            {(result.zone_risks || []).length > 0 && (
+              <div>
+                <h3 className="mb-2 text-sm font-semibold text-ink">Zone forecast</h3>
+                <div className="space-y-2">
+                  {(result.zone_risks || []).slice(0, 4).map((z) => {
+                    const band = z.band || "green";
+                    return (
+                      <div key={z.zone_code} className="flex items-center gap-3 text-sm">
+                        <span className="w-14 text-ink">Zone {z.zone_code}</span>
+                        <span className="h-2 flex-1 overflow-hidden rounded-full bg-line">
+                          <span className={`block h-full rounded-full ${BAND_BG[band]}`} style={{ width: `${Math.min(100, z.dcrs)}%` }} />
+                        </span>
+                        <BandBadge band={band}>{z.dcrs?.toFixed(0)}</BandBadge>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <ul className="space-y-1">
-                {(result.recommended_actions || []).slice(0, 5).map((a, i) => (
-                  <li
-                    key={`${a.action_type}-${i}`}
-                    className="rounded border border-line/70 bg-soft/40 px-2 py-1.5 text-xs text-ink/90"
-                  >
-                    <div className="flex justify-between gap-2">
+            )}
+
+            {(result.recommended_actions || []).length > 0 && (
+              <div>
+                <h3 className="mb-2 text-sm font-semibold text-ink">Recommended actions</h3>
+                <ul className="divide-y divide-line rounded-lg border border-line">
+                  {(result.recommended_actions || []).slice(0, 5).map((a, i) => (
+                    <li key={`${a.action_type}-${i}`} className="flex justify-between gap-3 px-3 py-2.5 text-sm text-ink">
                       <span>{a.title}</span>
                       {typeof a.confidence === "number" && (
-                        <span className="shrink-0 font-mono text-[10px] text-accent">
-                          {Math.round(a.confidence * 100)}%
-                        </span>
+                        <span className="shrink-0 text-xs text-mist">{Math.round(a.confidence * 100)}% confidence</span>
                       )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-
-      {!result && !error && !loading && (
-        <p className="mt-3 text-xs text-mist">
-          Run a scenario to compare predicted risk against the live twin. Use{" "}
-          <span className="text-ink/75">Demo: Close Gate-C</span> for the panel pitch.
-        </p>
-      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </Section>
     </div>
   );
 }

@@ -9,18 +9,11 @@ const BAND_COLOR: Record<string, string> = {
   red: "rgb(var(--c-red))",
 };
 
-const BAND_LABEL: Record<string, string> = {
-  green: "G",
-  yellow: "Y",
-  orange: "O",
-  red: "R",
-};
-
 export function DigitalTwinMap({
   zones,
   peakZoneCode,
   highlight = true,
-  heightClass = "h-[380px]",
+  heightClass = "max-h-[480px]",
   selectedCode,
   onSelect,
   showLegend = true,
@@ -33,20 +26,21 @@ export function DigitalTwinMap({
   onSelect?: (code: string) => void;
   showLegend?: boolean;
 }) {
-  const width = 640;
-  const height = 360;
-  const pad = 28;
-
   const allPts = zones.flatMap((z) => z.zone.polygon || []);
   const xs = allPts.map((p) => p[0]);
   const ys = allPts.map((p) => p[1]);
-  const minX = Math.min(...xs, 0);
-  const maxX = Math.max(...xs, 120);
-  const minY = Math.min(...ys, 0);
-  const maxY = Math.max(...ys, 55);
+  const minX = xs.length ? Math.min(...xs) : 0;
+  const maxX = xs.length ? Math.max(...xs) : 120;
+  const minY = ys.length ? Math.min(...ys) : 0;
+  const maxY = ys.length ? Math.max(...ys) : 55;
 
-  const sx = (x: number) => pad + ((x - minX) / (maxX - minX || 1)) * (width - pad * 2);
-  const sy = (y: number) => pad + ((y - minY) / (maxY - minY || 1)) * (height - pad * 2);
+  // The drawing takes the venue's own aspect ratio, so the zones fill the card at any width.
+  const width = 640;
+  const pad = 10;
+  const scale = (width - pad * 2) / (maxX - minX || 1);
+  const height = Math.round((maxY - minY) * scale + pad * 2) || 360;
+  const sx = (x: number) => pad + (x - minX) * scale;
+  const sy = (y: number) => pad + (y - minY) * scale;
 
   const peak =
     peakZoneCode ||
@@ -54,122 +48,98 @@ export function DigitalTwinMap({
     null;
 
   return (
-    <div className="relative">
-      <svg viewBox={`0 0 ${width} ${height}`} className={`${heightClass} w-full`}>
+    <div>
+      <svg viewBox={`0 0 ${width} ${height}`} className={`${heightClass} h-auto w-full`}>
         <defs>
-          <filter id="glow">
-            <feGaussianBlur stdDeviation="2.5" result="coloredBlur" />
-            <feMerge>
-              <feMergeNode in="coloredBlur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-          <filter id="hotGlow">
-            <feGaussianBlur stdDeviation="4" result="coloredBlur" />
-            <feMerge>
-              <feMergeNode in="coloredBlur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
+          <pattern id="twin-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+            <path d="M20 0H0V20" fill="none" stroke="rgb(var(--c-line))" strokeWidth="0.6" />
+          </pattern>
         </defs>
-
-        {/* floor grid */}
-        <rect x={0} y={0} width={width} height={height} fill="transparent" />
+        <rect width={width} height={height} rx={8} fill="url(#twin-grid)" />
 
         {zones.map((z) => {
-          const poly = (z.zone.polygon || []).map((p) => `${sx(p[0])},${sy(p[1])}`).join(" ");
+          const pts = z.zone.polygon || [];
+          const poly = pts.map((p) => `${sx(p[0])},${sy(p[1])}`).join(" ");
           const band = z.risk.band || "green";
           const color = BAND_COLOR[band] || "rgb(var(--c-mist))";
           const isPeak = highlight && z.zone.code === peak;
-          const isHot = band === "orange" || band === "red";
-          const cx =
-            (z.zone.polygon || []).reduce((a, p) => a + p[0], 0) /
-            Math.max((z.zone.polygon || []).length, 1);
-          const cy =
-            (z.zone.polygon || []).reduce((a, p) => a + p[1], 0) /
-            Math.max((z.zone.polygon || []).length, 1);
+          const isSel = selectedCode === z.zone.code;
+          const x = sx(pts.reduce((a, p) => a + p[0], 0) / Math.max(pts.length, 1));
+          const y = sy(pts.reduce((a, p) => a + p[1], 0) / Math.max(pts.length, 1));
 
           return (
             <g
               key={z.zone.id}
-              className={`transition-all duration-700 ${onSelect ? "cursor-pointer" : ""}`}
+              className={onSelect ? "cursor-pointer" : undefined}
               onClick={onSelect ? () => onSelect(z.zone.code) : undefined}
-              onKeyDown={onSelect ? (e) => (e.key === "Enter" || e.key === " ") && onSelect(z.zone.code) : undefined}
+              onKeyDown={
+                onSelect
+                  ? (e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onSelect(z.zone.code);
+                      }
+                    }
+                  : undefined
+              }
               role={onSelect ? "button" : undefined}
               tabIndex={onSelect ? 0 : undefined}
-              aria-label={onSelect ? `Zone ${z.zone.code}, risk ${z.risk.dcrs?.toFixed(0)}` : undefined}
+              aria-pressed={onSelect ? isSel : undefined}
+              aria-label={`Zone ${z.zone.code}, risk ${z.risk.dcrs?.toFixed(0)}`}
             >
               <polygon
                 points={poly}
                 fill={color}
-                fillOpacity={selectedCode === z.zone.code ? 0.55 : isHot ? 0.4 : 0.26}
-                stroke={color}
-                strokeWidth={selectedCode === z.zone.code ? 4 : isPeak ? 3 : 1.6}
-                strokeDasharray={selectedCode && selectedCode !== z.zone.code ? "0" : undefined}
+                fillOpacity={isSel ? 0.38 : band === "orange" || band === "red" ? 0.28 : 0.14}
+                stroke={isSel ? "rgb(var(--c-ink))" : color}
+                strokeWidth={isSel || isPeak ? 3 : 1.5}
+                strokeLinejoin="round"
               />
-              {/* DCRS badge */}
-              <rect
-                x={sx(cx) - 58}
-                y={sy(cy) - 24}
-                width={116}
-                height={58}
-                rx={6}
-                fill="rgb(var(--c-panel))"
-                stroke={color}
-                strokeWidth={1.2}
-              />
+              <text x={x} y={y - 18} textAnchor="middle" fill="rgb(var(--c-ink))" fontSize={20} fontWeight={600} className="twin-name">
+                Zone {z.zone.code}
+              </text>
               <text
-                x={sx(cx)}
-                y={sy(cy) - 4}
+                x={x}
+                y={y + 17}
                 textAnchor="middle"
                 fill="rgb(var(--c-ink))"
-                fontSize={13}
-                fontFamily="ui-monospace, monospace"
-                fontWeight={600}
-              >
-                {z.zone.code} · {BAND_LABEL[band] || "?"}
-              </text>
-              <text
-                x={sx(cx)}
-                y={sy(cy) + 12}
-                textAnchor="middle"
-                fill={color}
-                fontSize={14}
-                fontFamily="ui-monospace, monospace"
+                fontSize={40}
                 fontWeight={700}
+                className="twin-score font-display"
               >
-                {z.risk.dcrs?.toFixed(0)}
+                {band === "unmonitored" ? "—" : z.risk.dcrs?.toFixed(0)}
               </text>
-              <text
-                x={sx(cx)}
-                y={sy(cy) + 26}
-                textAnchor="middle"
-                fill="rgb(var(--c-mist))"
-                fontSize={9.5}
-                fontFamily="ui-monospace, monospace"
-              >
-               {z.metrics?.count ?? 0} ppl · {(z.metrics?.density ?? 0).toFixed(1)}/m²
+              <text x={x} y={y + 40} textAnchor="middle" fill="rgb(var(--c-mist))" fontSize={15} className="twin-detail">
+                {band === "unmonitored" ? "No data" : `${z.metrics?.count ?? 0} people, ${(z.metrics?.density ?? 0).toFixed(1)}/m²`}
               </text>
             </g>
           );
         })}
 
         {!zones.length && (
-          <text x={width / 2} y={height / 2} textAnchor="middle" fill="rgb(var(--c-mist))" fontSize={14}>
-            Waiting for twin snapshot…
+          <text x={width / 2} y={height / 2} textAnchor="middle" fill="rgb(var(--c-mist))" fontSize={16}>
+            Waiting for zone data…
           </text>
         )}
       </svg>
 
-      {showLegend && <div className="absolute bottom-2 left-2 flex flex-wrap gap-2 rounded border border-line bg-panel/95 px-2 py-1 font-mono text-[10px] text-mist shadow-sm">
-        {(["green", "yellow", "orange", "red"] as const).map((b) => (
-          <span key={b} className="inline-flex items-center gap-1">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: BAND_COLOR[b] }} />
-            {b.toUpperCase()}
-          </span>
-        ))}
-        {peak && <span className="text-ink/75">· peak {peak}</span>}
-      </div>}
+      {showLegend && (
+        <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-mist">
+          {(
+            [
+              ["green", "Low, under 40"],
+              ["yellow", "Elevated, 40–59"],
+              ["orange", "High, 60–79"],
+              ["red", "Critical, 80 and up"],
+            ] as const
+          ).map(([b, label]) => (
+            <li key={b} className="flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-sm" style={{ background: BAND_COLOR[b] }} />
+              {label}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

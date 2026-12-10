@@ -6,7 +6,6 @@ import { VideoUploadPanel } from "@/components/cameras/VideoUploadPanel";
 export default function UploadPage() {
   const { onTwinInvalidate, onDetectionReady } = useConsole();
   return (
-    <div className="mx-auto max-w-4xl">
       <VideoUploadPanel
         onTwinInvalidate={onTwinInvalidate}
         onDetectionReady={(info) =>
@@ -20,6 +19,5 @@ export default function UploadPage() {
           })
         }
       />
-    </div>
   );
 }

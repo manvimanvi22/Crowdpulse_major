@@ -74,7 +74,7 @@ export function UserMenu({
           <>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-medium text-ink">{user.full_name}</span>
-              <span className="block truncate text-[11px] text-mist">{roleLabel}</span>
+              <span className="block truncate text-xs text-mist">{roleLabel}</span>
             </span>
             <Icon name="chevron" size={14} className="text-mist" />
           </>
@@ -95,7 +95,7 @@ export function UserMenu({
             <div className="text-xs text-mist">
               {roleLabel} · {user.organization}
             </div>
-            <div className="mt-0.5 font-mono text-[11px] text-mist">@{user.username}</div>
+            <div className="mt-0.5 font-mono text-xs text-mist">@{user.username}</div>
           </div>
           <div className="my-1 border-t border-line" />
           <Link

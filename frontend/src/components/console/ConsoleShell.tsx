@@ -10,6 +10,8 @@ import { NAV_GROUPS, findNav } from "@/components/console/nav";
 import { BAND_SOFT, bandOfScore } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
 
+type Mode = "light" | "dark";
+
 function useAgo(ts: number | null) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -23,11 +25,11 @@ function useAgo(ts: number | null) {
 function Brand({ collapsed }: { collapsed: boolean }) {
   return (
     <div className={clsx("flex items-center gap-3 px-4 py-4", collapsed && "justify-center px-2")}>
-      <div className="brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold">CP</div>
+      <div className="brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-display text-base font-bold">CP</div>
       {!collapsed && (
         <div className="min-w-0 leading-tight">
-          <div className="text-sm font-semibold text-ink">CrowdPulse</div>
-          <div className="truncate text-[11px] text-mist">Crowd safety intelligence</div>
+          <div className="font-display text-xl font-semibold text-ink">CrowdPulse</div>
+          <div className="truncate text-xs text-mist">Crowd safety intelligence</div>
         </div>
       )}
     </div>
@@ -41,7 +43,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   return (
     <nav className="flex-1 overflow-y-auto px-3 pb-3" aria-label="Primary">
       {NAV_GROUPS.map((g) => (
-        <div key={g.label} className="mt-4 first:mt-1">
+        <div key={g.label} className="mt-5 first:mt-2">
           {!collapsed ? (
             <div className="nav-group-label">{g.label}</div>
           ) : (
@@ -61,7 +63,7 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                 <Icon name={n.icon} size={17} />
                 {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
                 {n.href === "/risk" && openAlerts > 0 && !collapsed && (
-                  <span className="rounded-full bg-signal-red px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white">
+                  <span className="rounded-full bg-signal-red px-1.5 py-0.5 text-xs font-semibold text-white">
                     {openAlerts}
                   </span>
                 )}
@@ -72,6 +74,24 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
       ))}
     </nav>
   );
+}
+
+function ThemeToggle({ mode, onToggle }: { mode: Mode; onToggle: () => void }) {
+  const next = mode === "dark" ? "light" : "dark";
+  return (
+    <button type="button" onClick={onToggle} className="btn-ghost h-9 w-9 !px-0" aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}>
+      <Icon name={mode === "dark" ? "sun" : "moon"} size={17} />
+    </button>
+  );
+}
+
+/** Dashboard theme choice. Light unless the operator picked dark. */
+function readMode(): Mode {
+  try {
+    return localStorage.getItem("cp-console-theme") === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
 }
 
 function Notifications() {
@@ -88,18 +108,18 @@ function Notifications() {
         onClick={() => setOpen((o) => !o)}
         aria-label={`Notifications${openAlerts ? `, ${openAlerts} open` : ""}`}
         aria-expanded={open}
-        className="btn-ghost relative flex h-9 w-9 items-center justify-center !px-0"
+        className="btn-ghost relative h-9 w-9 !px-0"
       >
         <Icon name="bell" size={16} />
         {openAlerts > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal-red px-1 font-mono text-[9px] font-semibold text-white">
+          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-signal-red px-1 text-[11px] font-semibold text-white">
             {openAlerts}
           </span>
         )}
       </button>
       {open && (
-        <div className="menu-pop absolute right-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-2rem)] p-1.5">
-          <div className="px-3 py-2 text-xs font-medium uppercase tracking-wider text-mist">Open alerts</div>
+        <div className="menu-pop fixed inset-x-3 top-16 z-40 p-1.5 sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-80">
+          <div className="px-3 py-2 text-xs font-semibold text-mist">Open alerts</div>
           {pending.length === 0 ? (
             <p className="px-3 pb-3 text-sm text-mist">No alerts awaiting a decision.</p>
           ) : (
@@ -111,12 +131,12 @@ function Notifications() {
                     onClick={() => setOpen(false)}
                     className="flex items-start gap-3 rounded-md px-3 py-2 hover:bg-soft"
                   >
-                    <span className={clsx("mt-0.5 rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold", BAND_SOFT[a.band || bandOfScore(a.dcrs)])}>
+                    <span className={clsx("mt-0.5 rounded-md border px-1.5 py-0.5 text-xs font-semibold", BAND_SOFT[a.band || bandOfScore(a.dcrs)])}>
                       {a.zone_code}
                     </span>
                     <span className="min-w-0 text-sm text-ink">
                       <span className="block truncate">{a.actions?.[0]?.title || "Review zone"}</span>
-                      <span className="font-mono text-[11px] text-mist">DCRS {a.dcrs?.toFixed(0)}</span>
+                      <span className="text-xs text-mist">Score {a.dcrs?.toFixed(0)}</span>
                     </span>
                   </Link>
                 </li>
@@ -135,6 +155,17 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const ago = useAgo(lastSync);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  // The shell only renders in the browser (after the session check), so storage is safe to read here.
+  const [mode, setMode] = useState<Mode>(readMode);
+  const toggleMode = () => {
+    const next: Mode = mode === "dark" ? "light" : "dark";
+    setMode(next);
+    try {
+      localStorage.setItem("cp-console-theme", next);
+    } catch {
+      /* ignore */
+    }
+  };
 
   useEffect(() => {
     try {
@@ -158,16 +189,17 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
 
   const found = findNav(pathname);
   const apiOk = !!health && (health.status === "ok" || health.status === "degraded");
+
   const stale = ago !== null && ago > 20;
   const live = apiOk && !stale && !error;
 
   return (
-    <div className="min-h-screen md:flex">
+    <div className="cp-console md:flex" data-mode={mode}>
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(
           "nav-rail hidden shrink-0 flex-col transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen",
-          collapsed ? "w-[68px]" : "w-64",
+          collapsed ? "w-[72px]" : "w-64",
         )}
       >
         <Brand collapsed={collapsed} />
@@ -208,47 +240,46 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0 flex-1">
         {/* ── header ── */}
         <header className="topbar sticky top-0 z-30">
-          <div className="flex items-center gap-3 px-4 py-2.5 md:px-6">
+          <div className="flex items-center gap-2 px-4 py-2.5 md:gap-3 md:px-6">
             <button type="button" onClick={() => setDrawer(true)} className="btn-ghost !px-2 md:hidden" aria-label="Open menu">
               <Icon name="menu" size={18} />
             </button>
 
             <div className="min-w-0 flex-1">
-              <div className="hidden truncate text-[11px] text-mist sm:block">
-                {found?.group || "Console"} <span className="mx-1">/</span> {found?.item.label || "Page"}
-              </div>
-              <h1 className="truncate text-base font-semibold leading-tight text-ink">{found?.item.title || "CrowdPulse"}</h1>
+              <h1 className="truncate font-display text-xl font-semibold leading-tight text-ink md:text-2xl">
+                {found?.item.title || "CrowdPulse"}
+              </h1>
+              <p className="hidden truncate text-xs text-mist lg:block">{found?.item.description}</p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <div
-                className="hidden items-center gap-2 rounded-lg border border-line bg-soft/60 px-3 py-1.5 text-sm text-ink lg:flex"
-                title="Active venue"
-              >
-                <Icon name="pin" size={14} className="text-mist" />
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="chip !hidden xl:!inline-flex" title="Active venue">
+                <Icon name="pin" size={13} />
                 <span className="max-w-[200px] truncate">{venue?.name || "Loading venue…"}</span>
-              </div>
-              <span className="chip !hidden sm:!inline-flex" title={live ? "Receiving live data" : "Data is stale or the backend is unreachable"}>
-                <span className={clsx("h-1.5 w-1.5 rounded-full", live ? "live-dot" : "bg-signal-orange")} />
+              </span>
+              <span
+                className="chip"
+                title={live ? "Receiving live data" : "Data is stale or the backend is unreachable"}
+              >
+                <span className={clsx("h-2 w-2 rounded-full", live ? "bg-signal-green" : "bg-signal-orange")} />
                 {live ? "Live" : ago === null ? "Connecting" : "Stale"}
               </span>
-              <span className="chip !hidden md:!inline-flex" title="Backend API">
-                <span className={clsx("h-1.5 w-1.5 rounded-full", apiOk ? "bg-signal-green" : "bg-signal-red")} />
-                API {apiOk ? "online" : "offline"}
-              </span>
+              <ThemeToggle mode={mode} onToggle={toggleMode} />
               <Notifications />
-              <UserMenu user={user} variant="avatar" />
+              <div className="hidden sm:block">
+                <UserMenu user={user} variant="avatar" />
+              </div>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-8">
+        <main className="mx-auto w-full max-w-[1520px] px-4 py-5 md:px-6 md:py-6">
           {error && (
-            <p className="mb-5 rounded-lg border border-signal-orange/40 bg-signal-orange/10 px-3 py-2 text-sm text-signal-orange">
+            <p className="notice notice-warn mb-4" role="alert">
               {error}
             </p>
           )}
-          <div className="fx-enter">{children}</div>
+          {children}
         </main>
       </div>
     </div>

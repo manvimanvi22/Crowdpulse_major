@@ -54,7 +54,7 @@ export default function DetectionPage() {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <DetectionProofPlayer
         videoId={proof.videoId}
         annotatedUrl={proof.annotatedUrl}
@@ -65,16 +65,16 @@ export default function DetectionPage() {
         tall
       />
 
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Peak count" value={(num("max_count") ?? proof.maxCount)?.toLocaleString() ?? "—"} tone="accent" sub="people in a frame" />
         <Kpi label="Avg count" value={num("avg_count") != null ? num("avg_count")!?.toFixed(0) : "—"} />
         <Kpi label="Unique tracks" value={(num("unique_tracks") ?? proof.uniqueTracks)?.toLocaleString() ?? "—"} sub="track IDs" />
         <Kpi label="Frames" value={num("frames_processed")?.toLocaleString() ?? "—"} sub="processed" />
         <Kpi label="Duration" value={num("duration_sec") != null ? `${num("duration_sec")!?.toFixed(1)}s` : "—"} />
-        <Kpi label="Engine" value={<span className="text-lg">{det?.engine || "—"}</span>} sub={det?.backend} />
+        <Kpi label="Engine" value={<span className="text-lg" title={det?.engine}>{det?.engine || "—"}</span>} sub={det?.backend} />
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-12">
+      <div className="grid gap-5 xl:grid-cols-12">
         <Section title="Processing" hint="Metadata for this run" className="xl:col-span-4">
           <dl className="space-y-3 text-sm">
             {[

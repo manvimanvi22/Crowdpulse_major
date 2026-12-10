@@ -11,7 +11,7 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: "Safety & Planning",
+    label: "Safety and planning",
     items: [
       { href: "/risk", label: "Risk & Decisions", icon: "risk", title: "Risk & Decisions", description: "Why each zone scores what it does, and what to do about it" },
       { href: "/upload", label: "Video Upload", icon: "upload", title: "Video Upload", description: "Ingest CCTV clips and run the analysis pipeline" },

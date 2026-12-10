@@ -1,6 +1,6 @@
 import { clearSession, getToken } from "@/services/auth";
 
-export type RiskBand = "green" | "yellow" | "orange" | "red";
+export type RiskBand = "green" | "yellow" | "orange" | "red" | "unmonitored";
 
 export type RiskContribution = {
   feature: string;

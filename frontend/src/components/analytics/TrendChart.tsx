@@ -9,9 +9,9 @@ import {
   Tooltip,
   ResponsiveContainer,
   CartesianGrid,
-  Legend,
 } from "recharts";
 import { fetchTrends, TrendResponse } from "@/services/api";
+import { Section } from "@/components/console/ui";
 
 
 export function TrendChart() {
@@ -46,66 +46,41 @@ export function TrendChart() {
   const source = data?.source || "—";
 
   return (
-    <div className="panel flex flex-col overflow-hidden p-4">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-ink">Hotspots & trends</h2>
-        <span className="font-mono text-[10px] text-mist">
-          Zone {zone} · {source}
-        </span>
+    <Section
+      title="Density and risk over time"
+      hint={data ? `Zone ${zone}, from ${source.replace(/_/g, " ")}` : "Updates every 10 seconds"}
+      action={
+        <ul className="flex gap-4 text-xs text-mist">
+          <li className="flex items-center gap-1.5"><span className="h-0.5 w-4 bg-accent" />Density (people/m²)</li>
+          <li className="flex items-center gap-1.5"><span className="h-0.5 w-4 border-t-2 border-dashed border-ink" />Risk score</li>
+        </ul>
+      }
+    >
+      <div className="h-[240px] sm:h-[280px]">
+        {points.length > 0 ? (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={points} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+              <CartesianGrid stroke="rgb(var(--c-line))" vertical={false} />
+              <XAxis dataKey="t" stroke="rgb(var(--c-mist))" fontSize={13} tickLine={false} minTickGap={24} />
+              <YAxis yAxisId="d" stroke="rgb(var(--c-mist))" fontSize={13} tickLine={false} axisLine={false} width={36} />
+              <YAxis yAxisId="r" orientation="right" domain={[0, 100]} stroke="rgb(var(--c-mist))" fontSize={13} tickLine={false} axisLine={false} width={42} />
+              <Tooltip
+                contentStyle={{
+                  background: "rgb(var(--c-panel))",
+                  border: "1px solid rgb(var(--c-line))",
+                  borderRadius: 8,
+                  color: "rgb(var(--c-ink))",
+                  fontSize: 14,
+                }}
+              />
+              <Line yAxisId="d" type="monotone" dataKey="density" name="Density" stroke="rgb(var(--c-accent))" strokeWidth={2.5} dot={false} isAnimationActive={false} />
+              <Line yAxisId="r" type="monotone" dataKey="dcrs" name="Risk score" stroke="rgb(var(--c-ink))" strokeDasharray="5 4" strokeWidth={2} dot={false} isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        ) : (
+          <div className="flex h-full items-center justify-center text-sm text-mist">{error || "Waiting for trend data…"}</div>
+        )}
       </div>
-
-      
-
-      <div className="mt-3 border-t border-line pt-2">
-        <div className="mb-1 flex items-center justify-between">
-          <h3 className="font-mono text-[10px] uppercase tracking-wider text-mist">
-            Density / DCRS trend
-          </h3>
-          {data?.hint && <span className="max-w-[55%] truncate font-mono text-[9px] text-mist/70">{data.hint}</span>}
-        </div>
-        {error && <p className="mb-1 text-[11px] text-signal-orange">{error}</p>}
-        <div className="h-[260px]">
-          {points.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={points}>
-                <CartesianGrid stroke="rgb(var(--c-line))" strokeDasharray="3 3" />
-                <XAxis dataKey="t" stroke="rgb(var(--c-mist))" fontSize={10} tickLine={false} />
-                <YAxis stroke="rgb(var(--c-mist))" fontSize={10} tickLine={false} width={32} />
-                <Tooltip
-                  contentStyle={{
-                    background: "rgb(var(--c-panel))",
-                    border: "1px solid rgb(var(--c-line))",
-                    borderRadius: 8,
-                    color: "rgb(var(--c-ink))",
-                    fontSize: 11,
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: 10, color: "rgb(var(--c-mist))" }} />
-                <Line
-                  type="monotone"
-                  dataKey="density"
-                  name="Density"
-                  stroke="rgb(var(--c-accent))"
-                  strokeWidth={2}
-                  dot={false}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="dcrs"
-                  name="DCRS"
-                  stroke="rgb(var(--c-orange))"
-                  strokeWidth={2}
-                  dot={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="flex h-full items-center justify-center text-xs text-mist">
-              {error || "Waiting for trend data…"}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+    </Section>
   );
 }

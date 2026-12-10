@@ -2,7 +2,7 @@
 
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { Section } from "@/components/console/ui";
-import { getApiBase, } from "@/services/api";
+import { getApiBase } from "@/services/api";
 import { logout } from "@/services/auth";
 
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
@@ -17,7 +17,7 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 export default function SettingsPage() {
   const { user, venue, health } = useConsole();
   return (
-    <div className="mx-auto grid max-w-4xl gap-6">
+    <div className="mx-auto grid max-w-5xl items-start gap-5 lg:grid-cols-2">
       <Section title="Profile" hint="Your account in this console">
         <dl className="divide-y divide-line">
           <Row k="Name" v={user.full_name} />

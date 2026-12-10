@@ -1,6 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
+import { BandBadge, bandOfScore, Empty, Section } from "@/components/console/ui";
+import { Icon } from "@/components/console/icons";
 import { ackAction, TwinAction, TwinAlert } from "@/services/api";
 
 function narrativeOf(a: TwinAlert): string {
@@ -24,9 +27,10 @@ function statusOf(act: TwinAction): string {
 type Props = {
   alerts: TwinAlert[];
   onAcked?: (alert: TwinAlert) => void;
+  limit?: number;
 };
 
-export function DecisionQueue({ alerts, onAcked }: Props) {
+export function DecisionQueue({ alerts, onAcked, limit = 99 }: Props) {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [local, setLocal] = useState<Record<string, TwinAlert>>({});
@@ -53,137 +57,94 @@ export function DecisionQueue({ alerts, onAcked }: Props) {
   };
 
   return (
-    <div className="panel panel-alert max-h-[calc(100vh-9rem)] min-h-[420px] overflow-auto p-3">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="section-label text-sm font-semibold text-ink">Decision Queue</h2>
-        <span className="font-mono text-[10px] text-mist">GB · Accept / Dismiss</span>
-      </div>
+    <Section
+      title="Decisions"
+      hint="Accept or dismiss each recommended action"
+      className="h-full"
+      action={alerts.length > limit ? <Link href="/risk" className="btn-ghost btn-sm">All {alerts.length}</Link> : undefined}
+    >
       {error && (
-        <p className="mb-2 rounded border border-signal-red/40 bg-signal-red/10 px-2 py-1 text-xs text-signal-red">
+        <p className="notice notice-error mb-3" role="alert">
           {error}
         </p>
       )}
       <div className="space-y-3">
-        {visible.slice(0, 4).map((a) => {
+        {visible.slice(0, limit).map((a, i) => {
           const why = narrativeOf(a);
           const labels = topLabels(a);
-          const band = a.band || "";
-          const bandCls =
-            band === "red"
-              ? "border-signal-red/40"
-              : band === "orange"
-                ? "border-signal-orange/40"
-                : "border-line";
+          const band = a.band || bandOfScore(a.dcrs);
           const actions = (a.actions || []).slice(0, 5);
-          const maxConf = Math.max(...actions.map((x) => x.confidence ?? 0), 0.01);
           return (
-            <details
-              key={a.id}
-              className={`rounded-lg border bg-soft/50 p-3 open:bg-soft/70 ${bandCls}`}
-              open={band === "red" || band === "orange"}
-            >
-              <summary className="cursor-pointer list-none">
-                <div className="mb-1 flex justify-between font-mono text-xs text-mist">
-                  <span>
-                    Zone {a.zone_code}
-                    {band ? ` · ${band.toUpperCase()}` : ""}
-                  </span>
-                  <span>DCRS {a.dcrs?.toFixed(0)}</span>
-                </div>
+            <details key={a.id} className="group rounded-lg border border-line bg-soft/60" open={i === 0}>
+              <summary className="flex cursor-pointer list-none items-center gap-3 p-3">
+                <BandBadge band={band}>Zone {a.zone_code}</BandBadge>
+                <span className="min-w-0 flex-1 text-sm font-semibold text-ink">
+                  Score {a.dcrs?.toFixed(0)}
+                  <span className="block truncate text-xs font-normal text-mist">{actions.length} suggested actions</span>
+                </span>
+                <Icon name="chevron" className="text-mist transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="space-y-2 border-t border-line p-3">
                 {labels.length > 0 && (
-                  <div className="mb-1 flex flex-wrap gap-1">
+                  <div className="flex flex-wrap gap-1.5">
                     {labels.map((lab) => (
-                      <span
-                        key={lab}
-                        className="rounded border border-line bg-soft/80 px-1.5 py-0.5 text-[10px] text-ink/75"
-                      >
+                      <span key={lab} className="chip !whitespace-normal">
                         {lab}
                       </span>
                     ))}
                   </div>
                 )}
-                <div className="text-[11px] text-mist">
-                  {actions.length} ranked actions — Accept or Dismiss for control-room log
-                </div>
-              </summary>
-              {why && (
-                <pre className="mt-2 whitespace-pre-wrap border-t border-line pt-2 font-mono text-[11px] text-ink/75">
-                  {why}
-                </pre>
-              )}
-              {a.rationale && <p className="mt-2 text-xs text-mist">{a.rationale}</p>}
-              <div className="mt-2 space-y-2">
-                {actions.map((act, idx) => {
-                  const conf = typeof act.confidence === "number" ? act.confidence : 0;
-                  const pct = Math.round(conf * 100);
-                  const bar = Math.min(100, (conf / maxConf) * 100);
+                {actions.map((act) => {
+                  const pct = Math.round((typeof act.confidence === "number" ? act.confidence : 0) * 100);
                   const st = statusOf(act);
-                  const pending = st === "pending";
                   const acceptKey = `${a.id}:${act.action_type}:accepted`;
                   const dismissKey = `${a.id}:${act.action_type}:dismissed`;
+                  const busy = busyKey === acceptKey || busyKey === dismissKey;
                   return (
-                    <div
-                      key={act.action_type + act.title}
-                      className="rounded border border-line/60 bg-soft/40 px-2 py-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-2 text-sm text-ink/90">
-                        <span>
-                          <span className="font-mono text-[10px] text-mist">#{idx + 1}</span> {act.title}
-                        </span>
-                        <span className="shrink-0 font-mono text-[11px] text-accent">{pct}%</span>
-                      </div>
-                      <div className="mt-1 h-1.5 overflow-hidden rounded bg-soft">
-                        <div className="h-full rounded bg-accent/80" style={{ width: `${bar}%` }} />
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-mono text-[10px] text-mist">{act.action_type}</div>
-                        {!pending ? (
-                          <div
-                            className={
-                              st === "accepted"
-                                ? "font-mono text-[10px] text-signal-green"
-                                : "font-mono text-[10px] text-mist"
-                            }
-                          >
-                            {st.toUpperCase()}
-                            {act.acked_by_name || act.acked_by
-                              ? ` · ${act.acked_by_name || act.acked_by}`
-                              : ""}
-                          </div>
+                    <div key={act.action_type + act.title} className="rounded-lg border border-line bg-panel p-3">
+                      <div className="text-sm text-ink">{act.title}</div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-mist">{pct}% confidence</span>
+                        {st !== "pending" ? (
+                          <span className={st === "accepted" ? "text-xs font-semibold text-signal-green" : "text-xs text-mist"}>
+                            {st.charAt(0).toUpperCase() + st.slice(1)}
+                            {act.acked_by_name || act.acked_by ? ` by ${act.acked_by_name || act.acked_by}` : ""}
+                          </span>
                         ) : (
-                          <div className="flex gap-1.5">
+                          <span className="flex gap-2">
                             <button
                               type="button"
-                              disabled={busyKey === acceptKey || busyKey === dismissKey}
-                              onClick={() => onAck(a, act, "accepted")}
-                              className="rounded border border-signal-green/40 bg-signal-green/15 px-2 py-0.5 font-mono text-[10px] text-signal-green hover:bg-signal-green/25 disabled:opacity-50"
-                            >
-                              {busyKey === acceptKey ? "…" : "Accept"}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyKey === acceptKey || busyKey === dismissKey}
+                              disabled={busy}
                               onClick={() => onAck(a, act, "dismissed")}
-                              className="rounded border border-line px-2 py-0.5 font-mono text-[10px] text-mist hover:border-signal-orange/50 hover:text-signal-orange disabled:opacity-50"
+                              className="btn-ghost btn-sm"
                             >
-                              {busyKey === dismissKey ? "…" : "Dismiss"}
+                              {busyKey === dismissKey ? "Saving…" : "Dismiss"}
                             </button>
-                          </div>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => onAck(a, act, "accepted")}
+                              className="btn-primary btn-sm"
+                            >
+                              {busyKey === acceptKey ? "Saving…" : "Accept"}
+                            </button>
+                          </span>
                         )}
                       </div>
                     </div>
                   );
                 })}
+                {(why || a.rationale) && (
+                  <p className="whitespace-pre-line pt-1 text-xs leading-relaxed text-mist">{why || a.rationale}</p>
+                )}
               </div>
             </details>
           );
         })}
         {!visible.length && (
-          <p className="text-sm text-mist">
-            No Orange/Red alerts yet. Admin: reset demo metrics or run pipeline to populate the queue.
-          </p>
+          <Empty title="Nothing to decide">Alerts appear here when a zone reaches high or critical risk.</Empty>
         )}
       </div>
-    </div>
+    </Section>
   );
 }

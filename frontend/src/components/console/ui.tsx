@@ -2,6 +2,7 @@
 
 import clsx from "clsx";
 import { ReactNode } from "react";
+import { Icon } from "@/components/console/icons";
 
 export type Band = "green" | "yellow" | "orange" | "red" | string;
 
@@ -24,6 +25,13 @@ export const BAND_SOFT: Record<string, string> = {
   orange: "bg-signal-orange/15 text-signal-orange border-signal-orange/30",
   red: "bg-signal-red/15 text-signal-red border-signal-red/30",
 };
+export const BAND_NAME: Record<string, string> = {
+  green: "Low",
+  yellow: "Elevated",
+  orange: "High",
+  red: "Critical",
+  unmonitored: "No data",
+};
 
 export function bandOfScore(score: number): Band {
   if (score >= 80) return "red";
@@ -36,30 +44,12 @@ export function BandBadge({ band, children }: { band: Band; children?: ReactNode
   return (
     <span
       className={clsx(
-        "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide",
+        "inline-flex items-center rounded-md border px-2.5 py-0.5 text-xs font-semibold",
         BAND_SOFT[band] || "border-line bg-soft text-mist",
       )}
     >
-      {children ?? band}
+      {children ?? BAND_NAME[band] ?? band}
     </span>
-  );
-}
-
-/** The page title lives in the top bar; this strip carries only the description and page actions. */
-export function PageHeader({
-  description,
-  actions,
-}: {
-  title?: string;
-  description?: string;
-  actions?: ReactNode;
-}) {
-  if (!description && !actions) return null;
-  return (
-    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-      {description ? <p className="max-w-2xl text-sm text-mist">{description}</p> : <span />}
-      {actions && <div className="flex items-center gap-2">{actions}</div>}
-    </div>
   );
 }
 
@@ -79,15 +69,15 @@ export function Section({
   flush?: boolean;
 }) {
   return (
-    <section className={clsx("panel", className)}>
-      <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
+    <section className={clsx("panel flex flex-col", className)}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 sm:px-5">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-ink">{title}</h2>
-          {hint && <p className="mt-0.5 truncate text-xs text-mist">{hint}</p>}
+          <h2 className="font-display text-xl font-semibold leading-tight text-ink">{title}</h2>
+          {hint && <p className="mt-0.5 text-xs text-mist">{hint}</p>}
         </div>
         {action}
       </div>
-      <div className={flush ? "" : "p-5"}>{children}</div>
+      <div className={clsx("min-w-0 flex-1", !flush && "p-4 sm:p-5")}>{children}</div>
     </section>
   );
 }
@@ -95,10 +85,33 @@ export function Section({
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="text-sm font-medium text-ink">{title}</div>
+      <div className="text-sm font-semibold text-ink">{title}</div>
       {children && <p className="mt-1 max-w-sm text-sm text-mist">{children}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
+  );
+}
+
+const KPI_TINT = { 1: "!bg-tint1", 2: "!bg-tint2", 3: "!bg-tint3", 4: "!bg-tint4" };
+
+/** Small progress ring for a 0–100 value. */
+function Ring({ percent, className }: { percent: number; className: string }) {
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg viewBox="0 0 56 56" className={clsx("h-14 w-14 shrink-0 -rotate-90", className)} aria-hidden>
+      <circle cx="28" cy="28" r={r} fill="none" stroke="rgb(var(--c-line))" strokeWidth="6" />
+      <circle
+        cx="28"
+        cy="28"
+        r={r}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="6"
+        strokeLinecap="round"
+        strokeDasharray={`${(Math.min(100, Math.max(0, percent)) / 100) * c} ${c}`}
+      />
+    </svg>
   );
 }
 
@@ -107,20 +120,35 @@ export function Kpi({
   value,
   sub,
   tone,
+  icon,
+  ring,
+  tint,
 }: {
   label: string;
   value: ReactNode;
   sub?: ReactNode;
   tone?: Band | "accent";
+  icon?: string;
+  ring?: { percent: number; band: Band };
+  tint?: 1 | 2 | 3 | 4;
 }) {
   const valueTone = tone === "accent" ? "text-accent" : tone ? BAND_TEXT[tone] : "text-ink";
   return (
-    <div className="panel px-5 py-4">
-      <div className="text-[11px] font-medium uppercase tracking-wider text-mist">{label}</div>
-      <div className={clsx("mt-1 font-mono text-2xl font-semibold leading-none tracking-tight", valueTone)}>
-        {value}
+    <div className={clsx("panel flex items-center justify-between gap-3 px-4 py-4 sm:px-5", tint && KPI_TINT[tint])}>
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-mist">{label}</div>
+        <div className={clsx("mt-1 truncate font-display text-4xl font-semibold leading-none", valueTone)}>{value}</div>
+        {sub && <div className="mt-2 truncate text-xs text-mist">{sub}</div>}
       </div>
-      {sub && <div className="mt-1.5 truncate font-mono text-[11px] text-mist">{sub}</div>}
+      {ring ? (
+        <Ring percent={ring.percent} className={clsx("hidden sm:block", BAND_TEXT[ring.band])} />
+      ) : (
+        icon && (
+          <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-panel/70 text-accent sm:flex">
+            <Icon name={icon} size={22} />
+          </span>
+        )
+      )}
     </div>
   );
 }

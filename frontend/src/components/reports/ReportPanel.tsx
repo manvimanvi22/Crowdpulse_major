@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { ApiError, generateReport, IncidentReportResult } from "@/services/api";
+import { Empty, Section } from "@/components/console/ui";
+import { Icon } from "@/components/console/icons";
+import { MarkdownView } from "@/components/reports/MarkdownView";
 
 type Props = {
   venueName?: string;
@@ -46,64 +49,43 @@ export function ReportPanel({ venueName }: Props) {
   const ctx = report?.context;
 
   return (
-    <div className="panel panel-risk flex h-full max-h-[520px] flex-col overflow-hidden p-3">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="section-label text-sm font-semibold text-ink">Incident Report</h2>
-          <p className="font-mono text-[10px] text-mist/80">
-            Live twin · timeline · risk · decisions
-          </p>
-        </div>
-        <div className="flex gap-1.5">
-          <button
-            type="button"
-            onClick={onGenerate}
-            disabled={loading}
-            className="rounded bg-accent px-2.5 py-1 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60"
-          >
-            {loading ? "Writing…" : "Generate"}
+    <Section
+      title="After-action report"
+      hint="Built from the live venue, alert timeline and your decisions"
+      className="mx-auto max-w-4xl"
+      action={
+        <div className="flex gap-2">
+          <button type="button" onClick={onDownload} disabled={!md} className="btn-outline">
+            <Icon name="download" size={15} /> Download
           </button>
-          <button
-            type="button"
-            onClick={onDownload}
-            disabled={!md}
-            className="rounded border border-line px-2.5 py-1 text-xs text-mist hover:border-accent hover:text-ink disabled:opacity-40"
-          >
-            Download .md
+          <button type="button" onClick={onGenerate} disabled={loading} className="btn-primary">
+            {loading ? "Generating…" : "Generate report"}
           </button>
         </div>
-      </div>
-
-      {error && (
-        <p className="mb-2 rounded border border-signal-red/40 bg-signal-red/10 px-2 py-1.5 text-xs text-signal-red">
-          {error}
-        </p>
-      )}
+      }
+    >
+      {error && <p className="notice notice-error mb-4" role="alert">{error}</p>}
 
       {report && (
-        <div className="mb-2 flex flex-wrap gap-2 font-mono text-[10px] text-mist">
-          <span className="rounded border border-line px-1.5 py-0.5">
-            source: {report.source || "template"}
-          </span>
+        <div className="mb-5 flex flex-wrap gap-2">
+          <span className="chip">Source: {report.source || "template"}</span>
           {typeof ctx?.peak_dcrs === "number" && (
-            <span className="rounded border border-line px-1.5 py-0.5">
-              peak {ctx.peak_dcrs?.toFixed(1)}
-              {ctx.peak_zone ? ` · ${ctx.peak_zone}` : ""}
-              {ctx.peak_band ? ` · ${ctx.peak_band}` : ""}
+            <span className="chip">
+              Peak score {ctx.peak_dcrs.toFixed(1)}
+              {ctx.peak_zone ? ` in zone ${ctx.peak_zone}` : ""}
             </span>
           )}
-          {report.persisted && (
-            <span className="rounded border border-signal-green/40 px-1.5 py-0.5 text-signal-green">
-              saved
-            </span>
-          )}
+          {report.persisted && <span className="chip !text-signal-green">Saved</span>}
         </div>
       )}
 
-      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap rounded border border-line bg-soft/50 p-2 font-mono text-[11px] text-ink/75">
-        {md ||
-          "Generate an after-action report from the live twin: peak risk, alert timeline, accepted/dismissed actions, and improvements."}
-      </pre>
-    </div>
+      {md ? (
+        <MarkdownView source={md} />
+      ) : (
+        <Empty title="No report yet">
+          A report covers peak risk, the alert timeline, accepted and dismissed actions, and suggested improvements.
+        </Empty>
+      )}
+    </Section>
   );
 }
