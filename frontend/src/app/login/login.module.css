@@ -4,9 +4,10 @@
 }
 
 .page {
-  --ink: #f4f7f7;
-  --muted: #a4b0b2;
+  --ink: #1e3a3e;
+  --muted: #5f7174;
   --cyan: #35bfd0;
+  color-scheme: light;
   position: relative;
   isolation: isolate;
   display: grid;
@@ -15,8 +16,13 @@
   padding: clamp(24px, 5vw, 72px);
   overflow: hidden;
   color: var(--ink);
-  background: #080a0b;
+  background: #e8f5ee;
   font-family: Inter, "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+/* Keeps the browser edges mint too when the page is scrolled past its end. */
+:global(body):has(.page) {
+  background: #e8f5ee;
 }
 
 .ambient {
@@ -34,7 +40,7 @@
   right: -180px;
   bottom: -230px;
   border-radius: 50%;
-  background: rgba(38, 157, 169, .13);
+  background: rgba(53, 191, 208, .12);
   filter: blur(110px);
 }
 
@@ -46,10 +52,10 @@
   gap: 9px;
   padding: 9px;
   overflow: hidden;
-  border: 1px solid rgba(104, 165, 169, .16);
+  border: 1px solid #d5e9de;
   border-radius: 25px;
-  background: linear-gradient(145deg, #202728 0%, #202728 48%, #236b70 100%);
-  box-shadow: 0 28px 90px rgba(0, 0, 0, .48), inset 0 1px 0 rgba(255, 255, 255, .07);
+  background: #fbfefc;
+  box-shadow: 0 24px 70px rgba(30, 58, 62, .12);
 }
 
 .brandPanel {
@@ -148,7 +154,7 @@
   min-height: 590px;
   padding: 54px clamp(30px, 5vw, 72px) 58px;
   border-radius: 7px;
-  background: #121313;
+  background: #fbfefc;
 }
 
 .formContent {
@@ -160,7 +166,7 @@
   display: flex;
   justify-content: center;
   margin-bottom: 24px;
-  color: #35bfd0;
+  color: #127785;
 }
 
 .mark {
@@ -175,7 +181,7 @@
 
 .welcome h2 {
   margin: 0;
-  color: #f2f4f4;
+  color: #1e3a3e;
   font-size: clamp(23px, 2.3vw, 29px);
   font-weight: 520;
   line-height: 1.25;
@@ -183,12 +189,12 @@
 }
 
 .welcome h2 span {
-  color: #35bfd0;
+  color: #127785;
 }
 
 .welcome p {
   margin: 10px 0 0;
-  color: #777f80;
+  color: #5f7174;
   font-size: 12px;
   line-height: 1.5;
 }
@@ -205,22 +211,22 @@
   gap: 12px;
   min-height: 52px;
   padding: 0 15px;
-  border: 1px solid #303536;
+  border: 1px solid #d6e8dd;
   border-radius: 6px;
-  background: #1b1e1f;
+  background: #f1f9f4;
   transition: border-color .18s ease, background .18s ease;
 }
 
 .field:focus-within {
-  border-color: rgba(53, 191, 208, .8);
-  background: #1d2223;
+  border-color: #127785;
+  background: #ffffff;
 }
 
 .fieldIcon {
   flex: 0 0 17px;
   width: 17px;
   height: 17px;
-  color: #7f9294;
+  color: #5f7174;
 }
 
 .fieldIcon svg,
@@ -241,14 +247,14 @@
   padding: 0;
   border: 0;
   outline: 0;
-  color: #eef4f4;
+  color: #1e3a3e;
   background: transparent;
   font: inherit;
   font-size: 13px;
 }
 
 .field input::placeholder {
-  color: #737b7c;
+  color: #5f7174;
   opacity: 1;
 }
 
@@ -258,24 +264,24 @@
   height: 19px;
   padding: 1px;
   border: 0;
-  color: #849394;
+  color: #5f7174;
   background: transparent;
   cursor: pointer;
 }
 
 .visibility:focus-visible,
 .submit:focus-visible {
-  outline: 2px solid #5bd2df;
+  outline: 2px solid #127785;
   outline-offset: 3px;
 }
 
 .error {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid rgba(255, 110, 110, .3);
+  border: 1px solid rgba(172, 52, 60, .3);
   border-radius: 6px;
-  color: #ffb4b4;
-  background: rgba(255, 80, 80, .08);
+  color: #9a2b33;
+  background: rgba(172, 52, 60, .07);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -332,13 +338,13 @@
   justify-content: center;
   gap: 7px;
   margin: 28px 0 0;
-  color: #687273;
+  color: #5f7174;
   font-size: 10px;
   text-align: center;
 }
 
 .securityIcon {
-  color: #48c4cf;
+  color: #127785;
   font-size: 15px;
 }
 
@@ -347,7 +353,7 @@
   right: 24px;
   bottom: 21px;
   left: 24px;
-  color: #535d5e;
+  color: #5f7174;
   font-size: 8px;
   font-weight: 600;
   letter-spacing: .17em;
@@ -356,7 +362,7 @@
 
 .formFooter span {
   padding: 0 6px;
-  color: #2c929b;
+  color: #127785;
 }
 
 .srOnly {
