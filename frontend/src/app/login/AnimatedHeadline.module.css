@@ -1,0 +1,103 @@
+.wrap {
+  position: relative;
+  width: fit-content;
+  margin: 0 auto;
+}
+
+.title {
+  position: relative;
+  z-index: 1;
+  perspective: 600px;
+}
+
+.line {
+  display: inline-block;
+  transform-style: preserve-3d;
+}
+
+.letter {
+  display: inline-block;
+  font-style: normal;
+}
+
+/* Outline shown until the first animation frame, so the words never flash in solid. */
+.pending .letter {
+  color: transparent;
+  -webkit-text-stroke: 1.3px rgba(125, 244, 255, .95);
+}
+
+.sparks,
+.glow,
+.scan,
+.corner {
+  position: absolute;
+  pointer-events: none;
+}
+
+.sparks {
+  top: -90px;
+  left: -90px;
+  z-index: 2;
+}
+
+.glow {
+  inset: -9px -20px;
+  border-radius: 8px;
+  background: radial-gradient(ellipse at 50% 50%, rgba(95, 227, 242, .3), transparent 72%);
+}
+
+.scan {
+  right: -20px;
+  left: -20px;
+  height: 2px;
+  z-index: 2;
+  opacity: 0;
+  background: linear-gradient(90deg, transparent, #c5fbff, transparent);
+  box-shadow: 0 0 22px 7px rgba(100, 235, 250, .5);
+}
+
+.corner {
+  --grow: 0px;
+  width: 28px;
+  height: 28px;
+  border: 0 solid #7df4ff;
+  filter: drop-shadow(0 0 7px rgba(110, 240, 255, .9));
+}
+
+.topLeft,
+.topRight {
+  top: calc(-9px - var(--grow));
+  border-top-width: 3px;
+}
+
+.bottomLeft,
+.bottomRight {
+  bottom: calc(-9px - var(--grow));
+  border-bottom-width: 3px;
+}
+
+.topLeft,
+.bottomLeft {
+  left: calc(-20px - var(--grow));
+  border-left-width: 3px;
+}
+
+.topRight,
+.bottomRight {
+  right: calc(-20px - var(--grow));
+  border-right-width: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pending .letter {
+    color: inherit;
+    -webkit-text-stroke: 0;
+  }
+
+  .sparks,
+  .glow,
+  .scan,
+  .corner {
+    display: none;
+  }
+}

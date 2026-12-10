@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getToken, login } from "@/services/auth";
+import { AnimatedHeadline } from "./AnimatedHeadline";
 import styles from "./login.module.css";
 
 function CrowdPulseMark() {
@@ -93,10 +94,7 @@ export default function LoginPage() {
         <div className={styles.brandPanel}>
           <div className={styles.brandCopy}>
             <p className={styles.eyebrow}>CROWDPULSE INTELLIGENCE</p>
-            <h1>
-              Crowds,<br />
-              <span>understood.</span>
-            </h1>
+            <AnimatedHeadline />
             <p className={styles.brandDescription}>
               See movement patterns sooner. Understand emerging risks. Make safer decisions with
               real-time crowd intelligence.
