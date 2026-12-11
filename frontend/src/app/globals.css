@@ -41,30 +41,30 @@
 }
 
 /* Dashboard theme. Scoped to .cp-console so the login screen keeps its own look.
-   Warm beige and cream by default with a cocoa accent; green, amber, orange and red stay reserved for risk. */
+   Light grey and white with near-black and a teal accent; green, amber, orange and red stay reserved for risk. */
 .cp-console {
   color-scheme: light;
-  --c-canvas: 248 244 239;
-  --c-panel: 255 253 250;
-  --c-soft: 245 238 231;
-  --c-line: 233 223 213;
-  --c-ink: 58 45 39;
-  --c-mist: 115 99 89;
-  --c-accent: 138 99 82;
+  --c-canvas: 244 244 244;
+  --c-panel: 255 255 255;
+  --c-soft: 247 247 246;
+  --c-line: 232 232 230;
+  --c-ink: 29 29 25;
+  --c-mist: 108 108 104;
+  --c-accent: 14 108 120;
   --c-on-accent: 255 255 255;
-  --c-green: 48 120 90;
-  --c-yellow: 140 100 12;
-  --c-orange: 176 86 28;
-  --c-red: 172 52 60;
-  --c-rail: 241 232 223;
-  --c-tint1: 243 230 224;
-  --c-tint2: 233 236 224;
-  --c-tint3: 227 234 236;
-  --c-tint4: 236 231 238;
-  --c-series2: 191 154 134;
-  --c-series3: 148 162 140;
-  --c-series4: 214 196 172;
-  --shadow: 0 1px 2px rgb(92 66 50 / 0.05), 0 10px 28px -18px rgb(92 66 50 / 0.25);
+  --c-green: 17 122 80;
+  --c-yellow: 140 98 0;
+  --c-orange: 188 80 26;
+  --c-red: 190 36 52;
+  --c-rail: 255 255 255;
+  --c-tint1: 255 255 255;
+  --c-tint2: 255 255 255;
+  --c-tint3: 255 255 255;
+  --c-tint4: 255 255 255;
+  --c-series2: 29 29 25;
+  --c-series3: 116 190 198;
+  --c-series4: 212 212 208;
+  --shadow: 0 1px 2px rgb(14 28 51 / 0.06), 0 10px 24px -18px rgb(14 28 51 / 0.3);
   min-height: 100vh;
   background: rgb(var(--c-canvas));
   color: rgb(var(--c-ink));
@@ -96,7 +96,7 @@
 
 /* Larger, easier-to-read type on the dashboard only. */
 html:has(.cp-console) { font-size: 106.25%; }
-body:has(.cp-console) { background: #f8f4ef; }
+body:has(.cp-console) { background: #f4f4f4; }
 body:has(.cp-console[data-mode="dark"]) { background: #191513; }
 .cp-console .text-xs { font-size: 0.825rem; line-height: 1.2rem; }
 .cp-console .text-sm { font-size: 0.925rem; line-height: 1.4rem; }
@@ -300,3 +300,23 @@ body:has(.cp-console[data-mode="dark"]) { background: #191513; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Rounded shapes, a near-black selected page and one filled summary card. */
+.cp-console .panel { border-radius: 22px; }
+.cp-console .nav-link,
+.cp-console .btn-primary,
+.cp-console .btn-outline,
+.cp-console .btn-ghost { border-radius: 999px; }
+.cp-console:not([data-mode="dark"]) .nav-link[aria-current="page"] { background: #1d1d19; color: #fff; }
+.cp-console:not([data-mode="dark"]) .brand-mark { background: #0c5a66; border-radius: 999px; }
+
+/* "People in view" on the overview: the only card that uses tint 1. */
+.cp-console:not([data-mode="dark"]) .panel.\!bg-tint1 {
+  --c-ink: 255 255 255;
+  --c-mist: 255 255 255;
+  --c-accent: 255 255 255;
+  border-color: transparent;
+  background-image: linear-gradient(160deg, #137985, #0c5a66);
+  color: #fff;
+}
+.cp-console:not([data-mode="dark"]) .panel.\!bg-tint1 span { background-color: rgb(255 255 255 / 0.16); }

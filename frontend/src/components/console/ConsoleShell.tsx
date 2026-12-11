@@ -10,8 +10,6 @@ import { NAV_GROUPS, findNav } from "@/components/console/nav";
 import { BAND_SOFT, bandOfScore } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
 
-type Mode = "light" | "dark";
-
 function useAgo(ts: number | null) {
   const [, tick] = useState(0);
   useEffect(() => {
@@ -76,24 +74,6 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   );
 }
 
-function ThemeToggle({ mode, onToggle }: { mode: Mode; onToggle: () => void }) {
-  const next = mode === "dark" ? "light" : "dark";
-  return (
-    <button type="button" onClick={onToggle} className="btn-ghost h-9 w-9 !px-0" aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}>
-      <Icon name={mode === "dark" ? "sun" : "moon"} size={17} />
-    </button>
-  );
-}
-
-/** Dashboard theme choice. Light unless the operator picked dark. */
-function readMode(): Mode {
-  try {
-    return localStorage.getItem("cp-console-theme") === "dark" ? "dark" : "light";
-  } catch {
-    return "light";
-  }
-}
-
 function Notifications() {
   const { snap, openAlerts } = useConsole();
   const [open, setOpen] = useState(false);
@@ -155,18 +135,6 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const ago = useAgo(lastSync);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
-  // The shell only renders in the browser (after the session check), so storage is safe to read here.
-  const [mode, setMode] = useState<Mode>(readMode);
-  const toggleMode = () => {
-    const next: Mode = mode === "dark" ? "light" : "dark";
-    setMode(next);
-    try {
-      localStorage.setItem("cp-console-theme", next);
-    } catch {
-      /* ignore */
-    }
-  };
-
   useEffect(() => {
     try {
       setCollapsed(localStorage.getItem("cp-nav-collapsed") === "1");
@@ -194,7 +162,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const live = apiOk && !stale && !error;
 
   return (
-    <div className="cp-console md:flex" data-mode={mode}>
+    <div className="cp-console md:flex">
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(
@@ -264,7 +232,6 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
                 <span className={clsx("h-2 w-2 rounded-full", live ? "bg-signal-green" : "bg-signal-orange")} />
                 {live ? "Live" : ago === null ? "Connecting" : "Stale"}
               </span>
-              <ThemeToggle mode={mode} onToggle={toggleMode} />
               <Notifications />
               <div className="hidden sm:block">
                 <UserMenu user={user} variant="avatar" />
