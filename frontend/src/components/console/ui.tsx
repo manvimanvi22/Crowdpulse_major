@@ -70,22 +70,34 @@ export function Section({
 }) {
   return (
     <section className={clsx("panel flex flex-col", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-4 py-3 sm:px-5">
+      <div className="section-head flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <h2 className="font-display text-xl font-semibold leading-tight text-ink">{title}</h2>
+          <h2 className="section-title">{title}</h2>
           {hint && <p className="mt-0.5 text-xs text-mist">{hint}</p>}
         </div>
         {action}
       </div>
-      <div className={clsx("min-w-0 flex-1", !flush && "p-4 sm:p-5")}>{children}</div>
+      <div className={clsx("min-w-0 flex-1", flush ? "section-flush" : "section-body")}>{children}</div>
     </section>
+  );
+}
+
+/** CrowdPulse heartbeat line, used by the logo and empty states. */
+export function PulseGlyph({ size = 26 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M2 13h4l2.5-7 4.5 13 3-9 1.5 3H22" />
+    </svg>
   );
 }
 
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      <div className="text-sm font-semibold text-ink">{title}</div>
+      <span className="empty-mark" aria-hidden>
+        <PulseGlyph />
+      </span>
+      <div className="text-lg font-bold text-ink">{title}</div>
       {children && <p className="mt-1 max-w-sm text-sm text-mist">{children}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -134,21 +146,22 @@ export function Kpi({
 }) {
   const valueTone = tone === "accent" ? "text-accent" : tone ? BAND_TEXT[tone] : "text-ink";
   return (
-    <div className={clsx("panel flex items-center justify-between gap-3 px-4 py-4 sm:px-5", tint && KPI_TINT[tint])}>
-      <div className="min-w-0">
-        <div className="text-sm font-medium text-mist">{label}</div>
-        <div className={clsx("mt-1 truncate font-display text-4xl font-semibold leading-none", valueTone)}>{value}</div>
-        {sub && <div className="mt-2 truncate text-xs text-mist">{sub}</div>}
-      </div>
-      {ring ? (
-        <Ring percent={ring.percent} className={clsx("hidden sm:block", BAND_TEXT[ring.band])} />
-      ) : (
-        icon && (
-          <span className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-panel/70 text-accent sm:flex">
-            <Icon name={icon} size={22} />
+    <div className={clsx("panel kpi", tint && KPI_TINT[tint])}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="kpi-label">{label}</span>
+        {!ring && icon && (
+          <span className="icon-tile hidden sm:flex">
+            <Icon name={icon} size={20} />
           </span>
-        )
-      )}
+        )}
+      </div>
+      <div className="flex items-end justify-between gap-3">
+        <div className="min-w-0">
+          <div className={clsx("kpi-value truncate", valueTone)}>{value}</div>
+          {sub && <div className="mt-2 truncate text-xs text-mist">{sub}</div>}
+        </div>
+        {ring && <Ring percent={ring.percent} className={clsx("hidden sm:block", BAND_TEXT[ring.band])} />}
+      </div>
     </div>
   );
 }

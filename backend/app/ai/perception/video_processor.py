@@ -498,10 +498,11 @@ def process_video_file(
             idx += 1
             continue
 
+        full_frame = frame  # head counting needs every pixel; everything else uses the smaller copy
         frame = _maybe_downscale(frame)
 
         if use_density:
-            d_total, d_map = dcounter.estimate(frame)
+            d_total, d_map = dcounter.estimate(full_frame)
             fh, fw_ = frame.shape[:2]
             label_full = None
             zone_counts_f: dict[str, float] = {}

@@ -20,18 +20,16 @@ export default function CamerasPage() {
       ) : cams.length ? (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {cams.map((c) => (
-            <li key={c.id} className="panel p-5">
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-accent/10 text-accent">
-                  <Icon name="camera" size={18} />
-                </span>
-                <h2 className="min-w-0 flex-1 truncate font-display text-xl font-semibold text-ink">{c.code}</h2>
-                <span className={`chip ${c.is_active ? "!text-signal-green" : "!text-signal-red"}`}>
+            <li key={c.id} className="panel p-3">
+              <div className={`cam-face ${c.is_active ? "" : "off"}`}>
+                <span className="chip">
                   <span className={`h-2 w-2 rounded-full ${c.is_active ? "bg-signal-green" : "bg-signal-red"}`} />
                   {c.is_active ? "Active" : "Inactive"}
                 </span>
+                <Icon name="camera" size={44} />
+                <h2>{c.code}</h2>
               </div>
-              <dl className="mt-4 space-y-2 text-sm">
+              <dl className="space-y-2 px-2 pb-2 pt-4 text-sm">
                 <div className="flex justify-between gap-4"><dt className="text-mist">Edge node</dt><dd className="text-ink">{c.edge_node_id}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-mist">Frame rate</dt><dd className="text-ink">{c.fps} fps</dd></div>
                 <div className="flex justify-between gap-4"><dt className="shrink-0 text-mist">Stream</dt><dd className="min-w-0 truncate font-mono text-xs text-ink" title={c.stream_url}>{c.stream_url}</dd></div>

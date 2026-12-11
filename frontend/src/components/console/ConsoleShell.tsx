@@ -7,8 +7,13 @@ import { useEffect, useState } from "react";
 import { Icon } from "@/components/console/icons";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
-import { BAND_SOFT, bandOfScore } from "@/components/console/ui";
+import { BAND_SOFT, BAND_TEXT, bandOfScore, PulseGlyph } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
+};
 
 function useAgo(ts: number | null) {
   const [, tick] = useState(0);
@@ -23,10 +28,12 @@ function useAgo(ts: number | null) {
 function Brand({ collapsed }: { collapsed: boolean }) {
   return (
     <div className={clsx("flex items-center gap-3 px-4 py-4", collapsed && "justify-center px-2")}>
-      <div className="brand-mark flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-display text-base font-bold">CP</div>
+      <div className="brand-mark" aria-hidden>
+        <PulseGlyph />
+      </div>
       {!collapsed && (
         <div className="min-w-0 leading-tight">
-          <div className="font-display text-xl font-semibold text-ink">CrowdPulse</div>
+          <div className="brand-name">Crowd<span>Pulse</span></div>
           <div className="truncate text-xs text-mist">Crowd safety intelligence</div>
         </div>
       )}
@@ -58,7 +65,9 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
                 aria-current={current === n.href ? "page" : undefined}
                 className={clsx("nav-link", collapsed && "justify-center px-0")}
               >
-                <Icon name={n.icon} size={17} />
+                <span className="nav-icon">
+                  <Icon name={n.icon} size={17} />
+                </span>
                 {!collapsed && <span className="flex-1 truncate">{n.label}</span>}
                 {n.href === "/risk" && openAlerts > 0 && !collapsed && (
                   <span className="rounded-full bg-signal-red px-1.5 py-0.5 text-xs font-semibold text-white">
@@ -71,6 +80,22 @@ function NavList({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
         </div>
       ))}
     </nav>
+  );
+}
+
+/** The venue's highest live risk score, shown beside every page title. */
+function RiskRing() {
+  const { maxRisk, peakZone, snap } = useConsole();
+  const none = !snap || snap.zones.every((z) => z.risk.band === "unmonitored");
+  const c = 2 * Math.PI * 26;
+  return (
+    <Link href="/risk" className="risk-ring" title={none ? "No live scores" : `Highest risk: zone ${peakZone}`}>
+      <svg viewBox="0 0 64 64" className={clsx("-rotate-90", none ? "text-mist" : BAND_TEXT[bandOfScore(maxRisk)])} aria-hidden>
+        <circle cx="32" cy="32" r="26" fill="none" stroke="rgb(var(--c-line))" strokeWidth="7" />
+        {!none && <circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" strokeWidth="7" strokeLinecap="round" strokeDasharray={`${(Math.min(100, maxRisk) / 100) * c} ${c}`} />}
+      </svg>
+      <span>{none ? "—" : maxRisk.toFixed(0)}</span>
+    </Link>
   );
 }
 
@@ -205,7 +230,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className="min-w-0 flex-1">
+      <div className="sheet min-w-0 flex-1">
         {/* ── header ── */}
         <header className="topbar sticky top-0 z-30">
           <div className="flex items-center gap-2 px-4 py-2.5 md:gap-3 md:px-6">
@@ -213,11 +238,14 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
               <Icon name="menu" size={18} />
             </button>
 
+            <RiskRing />
             <div className="min-w-0 flex-1">
-              <h1 className="truncate font-display text-xl font-semibold leading-tight text-ink md:text-2xl">
-                {found?.item.title || "CrowdPulse"}
+              <h1 className="page-title truncate">
+                {pathname === "/" ? `${greeting()}, ${user.full_name.split(" ")[0]}` : found?.item.title || "CrowdPulse"}
               </h1>
-              <p className="hidden truncate text-xs text-mist lg:block">{found?.item.description}</p>
+              <p className="hidden truncate text-sm text-mist lg:block">
+                {pathname === "/" ? [venue?.name, venue?.location].filter(Boolean).join(", ") : found?.item.description}
+              </p>
             </div>
 
             <div className="flex shrink-0 items-center gap-2">

@@ -1,7 +1,5 @@
 import Link from "next/link";
-import clsx from "clsx";
 import type { TwinZoneCard } from "@/services/api";
-import { BAND_BG, BAND_TEXT } from "@/components/console/ui";
 
 /** One line that answers the first question: is anywhere in trouble? */
 export function SituationBoard({ zones, openAlerts, loading }: { zones: TwinZoneCard[]; openAlerts: number; loading: boolean }) {
@@ -23,12 +21,11 @@ export function SituationBoard({ zones, openAlerts, loading }: { zones: TwinZone
   const href = openAlerts ? "/risk" : noData ? "/upload" : "/twin";
 
   return (
-    <section className="panel relative" aria-live="polite">
-      <span className={clsx("absolute inset-y-0 left-0 w-1.5", BAND_BG[band] || "bg-line")} aria-hidden />
-      <div className="flex flex-wrap items-center justify-between gap-3 py-3.5 pl-6 pr-4 sm:pr-5">
+    <section className="hero" data-band={band} aria-live="polite">
+      <div className="relative flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
-          <h2 className={clsx("font-display text-2xl font-semibold leading-tight", hot ? BAND_TEXT[band] : "text-ink")}>{headline}</h2>
-          <p className="mt-0.5 text-sm text-mist">
+          <h2>{headline}</h2>
+          <p>
             {noData
               ? "Upload a clip to start scoring the venue."
               : `Highest score is ${worst.risk.dcrs.toFixed(0)} in zone ${worst.zone.code}. ${
@@ -36,7 +33,7 @@ export function SituationBoard({ zones, openAlerts, loading }: { zones: TwinZone
                 }`}
           </p>
         </div>
-        <Link href={href} className={openAlerts ? "btn-primary" : "btn-outline"}>
+        <Link href={href} className="hero-btn">
           {openAlerts ? "Review decisions" : noData ? "Upload a clip" : "Open digital twin"}
         </Link>
       </div>

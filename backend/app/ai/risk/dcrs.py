@@ -32,6 +32,12 @@ def _clip(v: float, lo: float = 0.0, hi: float = 2.0) -> float:
     return max(lo, min(hi, v))
 
 
+# Movement signals only mean danger when there is a crowd to get hurt. Below QUIET_DENSITY
+# (people per m^2) they are ignored, from CROWDED_DENSITY they count in full, linear in between.
+QUIET_DENSITY = 1.0
+CROWDED_DENSITY = 3.0
+
+
 class DCRSEngine:
     """Multi-factor risk scoring with optional forecast horizon."""
 
@@ -43,10 +49,11 @@ class DCRSEngine:
         density_norm = m.density / max(capacity_density, 1e-6)
         speed_drop = 1.0 - (m.mean_speed / max(self.baseline_speed, 1e-6))
         speed_drop = _clip(speed_drop, 0.0, 1.0)
+        crowding = _clip((m.density - QUIET_DENSITY) / (CROWDED_DENSITY - QUIET_DENSITY), 0.0, 1.0)
         return {
             "density_norm": _clip(density_norm),
-            "speed_drop": speed_drop,
-            "opposing_flow": _clip(m.opposing_flow, 0.0, 1.0),
+            "speed_drop": speed_drop * crowding,
+            "opposing_flow": _clip(m.opposing_flow, 0.0, 1.0) * crowding,
             "group_cohesion": _clip(m.group_cohesion, 0.0, 1.0),
             "abnormal_motion": _clip(m.abnormal_motion, 0.0, 1.0),
             "exit_pressure": _clip(m.exit_pressure),
@@ -54,7 +61,7 @@ class DCRSEngine:
             "time_prior": _clip(m.time_prior, 0.0, 1.0),
             "historical_hotspot": _clip(m.historical_hotspot, 0.0, 1.0),
             "emergency_flag": 1.0 if m.emergency_flag else 0.0,
-            "forecast_surge": _clip(m.forecast_surge),
+            "forecast_surge": _clip(m.forecast_surge) * crowding,
         }
 
     def score(self, features: dict[str, float]) -> tuple[float, dict[str, float]]:

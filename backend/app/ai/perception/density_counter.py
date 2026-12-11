@@ -34,6 +34,10 @@ _VGG19_CFG = [64, 64, "M", 128, 128, "M", 256, 256, 256, 256, "M", 512, 512, 512
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 _lock = threading.Lock()
+DETAIL_SIDE = 5760  # frames are enlarged to this and read in tiles
+TILE = 1024  # tile side fed to the network
+DARK_MEAN = 90  # mean grey level below which a frame counts as a night shot
+_BRIGHTEN = (((np.arange(256) / 255.0) ** 0.6) * 255).astype(np.uint8)
 
 
 def _build_model():
@@ -93,7 +97,7 @@ class DensityCounter:
         import torch
 
         self.weights = weights or settings.density_weights
-        self.max_side = int(max_side or settings.density_max_side)
+        self.max_side = int(max_side or max(settings.density_max_side, DETAIL_SIDE))
         if device is None:
             if torch.cuda.is_available():
                 device = "cuda"
@@ -114,21 +118,39 @@ class DensityCounter:
         return f"dm-count/{self.weights.lower()}"
 
     def estimate(self, frame_bgr: np.ndarray) -> tuple[float, np.ndarray]:
-        """Return (total_count, density_map). Density map is at the *model's* output resolution
-        (about 1/8 of the resized input) and sums to the count; use :func:`resize_density` to map it
-        back onto the frame."""
-        torch = self._torch
+        """Return (total_count, density_map). The density map sums to the count and is at a lower
+        resolution than the frame; use :func:`resize_density` to map it back onto the frame.
+
+        The frame is enlarged and read in tiles, because in aerial shots a head is only a few pixels
+        wide and the network misses it. Dim (night) frames are brightened first."""
         h, w = frame_bgr.shape[:2]
-        scale = self.max_side / float(max(h, w))
-        if scale < 1.0 or scale > 1.0 and max(h, w) < self.max_side * 0.6:
-            nw, nh = max(32, int(round(w * scale))), max(32, int(round(h * scale)))
+        # never enlarge more than 2x: beyond that there is no new detail to find
+        scale = min(self.max_side / float(max(h, w)), 2.0)
+        nw, nh = max(32, int(round(w * scale))), max(32, int(round(h * scale)))
+        if (nw, nh) != (w, h):
             frame_bgr = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)
-        rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
+        if float(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY).mean()) < DARK_MEAN:
+            frame_bgr = cv2.LUT(frame_bgr, _BRIGHTEN)
+
+        full = np.zeros((max(1, nh // 8), max(1, nw // 8)), dtype=np.float32)
+        xs = np.linspace(0, nw, int(np.ceil(nw / TILE)) + 1).astype(int)
+        ys = np.linspace(0, nh, int(np.ceil(nh / TILE)) + 1).astype(int)
+        for y0, y1 in zip(ys[:-1], ys[1:]):
+            for x0, x1 in zip(xs[:-1], xs[1:]):
+                den = self._forward(frame_bgr[y0:y1, x0:x1])
+                # this tile's slot in the stitched map
+                u0, u1 = x0 * full.shape[1] // nw, x1 * full.shape[1] // nw
+                v0, v1 = y0 * full.shape[0] // nh, y1 * full.shape[0] // nh
+                full[v0:v1, u0:u1] = resize_density(den, u1 - u0, v1 - v0)
+        return float(full.sum()), full
+
+    def _forward(self, tile_bgr: np.ndarray) -> np.ndarray:
+        torch = self._torch
+        rgb = cv2.cvtColor(tile_bgr, cv2.COLOR_BGR2RGB).astype(np.float32) / 255.0
         rgb = (rgb - _MEAN) / _STD
         x = torch.from_numpy(rgb.transpose(2, 0, 1)).unsqueeze(0).to(self.device)
         with _lock, torch.inference_mode():
-            den = self.model(x)[0, 0].float().cpu().numpy()
-        return float(den.sum()), den
+            return self.model(x)[0, 0].float().cpu().numpy()
 
 
 def resize_density(den: np.ndarray, width: int, height: int) -> np.ndarray:

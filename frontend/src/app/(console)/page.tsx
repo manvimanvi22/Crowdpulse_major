@@ -32,9 +32,6 @@ export default function OverviewPage() {
   const waiting = loading && !snap;
   const noData = zones.every((z) => z.risk.band === "unmonitored");
 
-  const now = new Date();
-  const greeting = now.getHours() < 12 ? "Good morning" : now.getHours() < 17 ? "Good afternoon" : "Good evening";
-
   const steps: Step[] = [
     { title: "Footage", note: proof ? "Clip received" : "Waiting for a clip", state: proof ? "done" : "current" },
     { title: "Detection", note: proof ? "People counted" : "Not started", state: proof ? "done" : "waiting" },
@@ -60,16 +57,6 @@ export default function OverviewPage() {
 
   return (
     <div className="space-y-4 md:space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="font-display text-2xl font-semibold leading-tight text-ink sm:text-3xl">
-            {greeting}, {user.full_name}
-          </h2>
-          <p className="mt-0.5 text-sm text-mist">{venue ? [venue.name, venue.location].filter(Boolean).join(", ") : "Loading venue…"} at a glance.</p>
-        </div>
-        <span className="chip">{now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</span>
-      </div>
-
       <SituationBoard zones={zones} openAlerts={openAlerts} loading={loading} />
 
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
@@ -79,24 +66,24 @@ export default function OverviewPage() {
         <Kpi tint={4} icon="camera" label="Cameras active" value={`${cams.filter((c) => c.is_active).length} / ${cams.length}`} sub={`${venue?.zones.length ?? 0} zones monitored`} />
       </div>
 
+      <div className="grid gap-4 md:gap-5 xl:grid-cols-12">
+        <Section title="Venue map" hint="Live risk by zone" className={clsx("xl:col-span-7", mapFlash && "map-flash-ring")}>
+          <DigitalTwinMap zones={zones} peakZoneCode={peakZone} selectedCode={sel} onSelect={setSel} />
+        </Section>
+        <Section title="Zone summary" hint="Select a zone to find it on the map" className="xl:col-span-5" action={<Link href="/twin" className="btn-ghost btn-sm">Zone details</Link>}>
+          <ZoneTable zones={zones} selected={sel} onSelect={setSel} />
+        </Section>
+      </div>
+
       <Section title="Analysis progress" hint="From camera footage to your decision">
         <PipelineSteps steps={steps} />
       </Section>
 
       <div className="grid gap-4 md:gap-5 xl:grid-cols-12">
-        <Section title="Zone summary" hint="Select a zone to find it on the map" className="xl:col-span-8" flush action={<Link href="/twin" className="btn-ghost btn-sm">Zone details</Link>}>
-          <ZoneTable zones={zones} selected={sel} onSelect={setSel} />
-        </Section>
-        <Section title="Where people are" hint="Share of the crowd by zone" className="xl:col-span-4">
+        <Section title="Where people are" hint="Share of the crowd by zone" className="xl:col-span-5">
           <Donut slices={peopleSlices} total={peopleInView.toLocaleString()} caption="people" />
         </Section>
-      </div>
-
-      <div className="grid gap-4 md:gap-5 xl:grid-cols-12">
-        <Section title="Venue map" hint="Live risk by zone" className={clsx("xl:col-span-7", mapFlash && "map-flash-ring")}>
-          <DigitalTwinMap zones={zones} peakZoneCode={peakZone} selectedCode={sel} onSelect={setSel} />
-        </Section>
-        <div className="min-w-0 xl:col-span-5">
+        <div className="min-w-0 xl:col-span-7">
           <DetectionProofPlayer {...(proof || {})} />
         </div>
       </div>
