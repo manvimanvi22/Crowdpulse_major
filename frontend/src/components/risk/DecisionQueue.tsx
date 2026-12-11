@@ -95,7 +95,6 @@ export function DecisionQueue({ alerts, onAcked, limit = 99 }: Props) {
                   </div>
                 )}
                 {actions.map((act) => {
-                  const pct = Math.round((typeof act.confidence === "number" ? act.confidence : 0) * 100);
                   const st = statusOf(act);
                   const acceptKey = `${a.id}:${act.action_type}:accepted`;
                   const dismissKey = `${a.id}:${act.action_type}:dismissed`;
@@ -103,8 +102,7 @@ export function DecisionQueue({ alerts, onAcked, limit = 99 }: Props) {
                   return (
                     <div key={act.action_type + act.title} className="rounded-lg border border-line bg-panel p-3">
                       <div className="text-sm text-ink">{act.title}</div>
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-mist">{pct}% confidence</span>
+                      <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                         {st !== "pending" ? (
                           <span className={st === "accepted" ? "text-xs font-semibold text-signal-green" : "text-xs text-mist"}>
                             {st.charAt(0).toUpperCase() + st.slice(1)}

@@ -62,6 +62,73 @@ class WhatIfSimulator:
             peak = max(peak, risk.dcrs)
         return peak
 
+    def _zone_scores(
+        self, metrics: dict[str, ZoneMetrics], zone_meta: dict[str, dict], horizon: int
+    ) -> dict[str, tuple[float, str]]:
+        """Risk of every zone after ``horizon`` minutes, keyed by zone code."""
+        states = {
+            zid: ZoneNodeState(
+                zone_id=zid,
+                density=m.density,
+                mean_speed=m.mean_speed,
+                outflow=max(0.1, m.mean_speed * (1.0 - min(m.exit_pressure, 1.0))),
+                inflow=0.2 + 0.1 * m.time_prior,
+            )
+            for zid, m in metrics.items()
+        }
+        forecasts = self.forecaster.forecast(states, [horizon])
+        out = {}
+        for zid, m in metrics.items():
+            tmp = deepcopy(m)
+            tmp.forecast_surge = self.forecaster.surge_feature(tmp.density, forecasts[zid][horizon])
+            risk, _, _ = self.risk_engine.evaluate(tmp, horizon_minutes=horizon)
+            out[zone_meta[zid]["code"]] = (round(risk.dcrs, 2), risk.band.value)
+        return out
+
+    def _response_options(
+        self,
+        scenario: SimulationScenario,
+        base_metrics: dict[str, ZoneMetrics],
+        zone_meta: dict[str, dict],
+        worst: str,
+    ) -> list[dict]:
+        """Re-run the scenario with each response applied, so every suggestion has a tested result."""
+        code_to_id = {meta["code"]: zid for zid, meta in zone_meta.items()}
+        src = code_to_id[worst]
+        near = [code_to_id[c] for c in zone_meta[src].get("adjacent") or [] if c in code_to_id]
+        dst = min(near, key=lambda z: base_metrics[z].density) if near else None
+        closed = ", ".join(scenario.close_exits or [])
+
+        responses = []
+        if not scenario.hold_ingress:
+            responses.append(("Hold new entries", {"hold"}))
+        if closed:
+            responses.append((f"Open a backup exit in place of {closed}", {"backup"}))
+        if dst:
+            responses.append((f"Move 1 in 4 people from zone {worst} to zone {zone_meta[dst]['code']}", {"move"}))
+        if len(responses) > 1:
+            responses.append(("Do all of these together", set().union(*(r[1] for r in responses))))
+
+        options = []
+        for title, steps in responses:
+            change = {}
+            if "hold" in steps:
+                change["hold_ingress"] = True
+            if "backup" in steps:
+                change["close_exits"] = []
+            meta = {z: deepcopy(v) for z, v in zone_meta.items()}
+            metrics = self._apply_scenario(scenario.model_copy(update=change), base_metrics, meta)
+            if "move" in steps:
+                area_src = float(meta[src].get("area_m2") or 1.0)
+                area_dst = float(meta[dst].get("area_m2") or 1.0)
+                moved = 0.25 * metrics[src].density * area_src
+                metrics[src].density -= moved / area_src
+                metrics[dst].density += moved / area_dst
+            scores = self._zone_scores(metrics, meta, scenario.horizon_minutes)
+            zone, (score, band) = max(scores.items(), key=lambda kv: kv[1][0])
+            options.append({"title": title, "peak": score, "band": band, "zone": zone})
+        return sorted(options, key=lambda o: o["peak"])
+
     def _apply_scenario(
         self,
         scenario: SimulationScenario,
@@ -158,6 +225,9 @@ class WhatIfSimulator:
             horizon_minutes=scenario.horizon_minutes,
         )
 
+        before = self._zone_scores(
+            {k: deepcopy(v) for k, v in base_metrics.items()}, zone_meta, scenario.horizon_minutes
+        )
         metrics = self._apply_scenario(scenario, base_metrics, zone_meta)
 
         states = {
@@ -188,6 +258,7 @@ class WhatIfSimulator:
             zone_risks.append(
                 {
                     "zone_code": code,
+                    "before": before[code][0],
                     "dcrs": round(risk.dcrs, 2),
                     "band": risk.band.value,
                     "density": round(m.density, 3),
@@ -225,7 +296,7 @@ class WhatIfSimulator:
 
         parts = [
             f"Scenario '{scenario.name}' over {scenario.horizon_minutes} min → "
-            f"peak DCRS {peak:.1f} (baseline {baseline_peak:.1f}, Δ {delta:+.1f})."
+            f"peak DCRS {peak:.1f} (without changes {baseline_peak:.1f}, Δ {delta:+.1f})."
         ]
         if scenario.close_exits:
             parts.append(f"Closed exits: {', '.join(scenario.close_exits)}.")
@@ -235,9 +306,9 @@ class WhatIfSimulator:
             parts.append(f"VIP ingress in zone {scenario.vip_zone}.")
         parts.append(f"Congested zones: {', '.join(sorted(set(congested))) or 'none'}.")
         if delta > 0.5:
-            parts.append("Predicted risk increases versus current twin — pre-stage mitigations.")
+            parts.append("Predicted risk is higher than if nothing changes — prepare actions in advance.")
         elif delta < -0.5:
-            parts.append("Predicted risk decreases versus current twin.")
+            parts.append("Predicted risk is lower than if nothing changes.")
 
         uniq = []
         seen = set()
@@ -247,7 +318,12 @@ class WhatIfSimulator:
                 seen.add(key)
                 uniq.append(a)
 
+        options = []
+        if zone_risks and (peak - baseline_peak > 0.5 or peak >= 40):
+            options = self._response_options(scenario, base_metrics, zone_meta, zone_risks[0]["zone_code"])
+
         return SimulationResult(
+            options=options,
             scenario=scenario,
             predicted_peak_dcrs=round(peak, 2),
             baseline_peak_dcrs=round(baseline_peak, 2),

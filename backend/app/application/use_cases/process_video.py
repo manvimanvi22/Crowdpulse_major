@@ -82,6 +82,9 @@ class ProcessVideoUseCase:
                 density = peak / max(float(area), 1.0)
                 fov_area = float(area)
             else:
+                # zone counts from the same moment, so their total is never more than the people
+                # actually seen together
+                peak = int(summary.get("count_at_busiest", peak))
                 density = camera_fov_density(peak, area)
                 fov_area = max(6.0, min(area * 0.08, 20.0))
             mean_speed = float(summary.get("mean_speed") or 0.0)

@@ -56,6 +56,7 @@ async def run_what_if(
                     "congested_zones": result.congested_zones,
                     "narrative": result.narrative,
                     "zone_risks": result.zone_risks,
+                    "options": result.options,
                     "recommended_actions": [
                         a.model_dump(mode="json") for a in result.recommended_actions
                     ],

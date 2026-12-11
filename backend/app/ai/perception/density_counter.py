@@ -34,6 +34,9 @@ _VGG19_CFG = [64, 64, "M", 128, 128, "M", 256, 256, 256, 256, "M", 512, 512, 512
 _MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 _STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 _lock = threading.Lock()
+NORMAL_SIDE = 1920
+VERY_DENSE = 700  # found at normal size: trust the enlarged pass
+HIDDEN_CROWD = 2.5  # or the enlarged pass finds this many times more people
 DETAIL_SIDE = 5760  # frames are enlarged to this and read in tiles
 TILE = 1024  # tile side fed to the network
 DARK_MEAN = 90  # mean grey level below which a frame counts as a night shot
@@ -121,11 +124,23 @@ class DensityCounter:
         """Return (total_count, density_map). The density map sums to the count and is at a lower
         resolution than the frame; use :func:`resize_density` to map it back onto the frame.
 
-        The frame is enlarged and read in tiles, because in aerial shots a head is only a few pixels
-        wide and the network misses it. Dim (night) frames are brightened first."""
+        Every frame is first read at normal size. The enlarged pass is used for a very dense crowd,
+        or when it finds a crowd the normal pass could not see (tiny heads in a wide shot). On
+        ordinary scenes it is ignored, because enlarging makes goods and clothes look like heads."""
+        count, den = self._estimate_at(frame_bgr, min(NORMAL_SIDE, self.max_side))
+        if self.max_side <= NORMAL_SIDE:
+            return count, den
+        big_count, big_den = self._estimate_at(frame_bgr, self.max_side)
+        if count >= VERY_DENSE or big_count > HIDDEN_CROWD * max(count, 100):
+            return big_count, big_den
+        return count, den
+
+    def _estimate_at(self, frame_bgr: np.ndarray, side: int) -> tuple[float, np.ndarray]:
+        """One counting pass with the frame's long side scaled to ``side``, read in tiles. Dim
+        (night) frames are brightened first."""
         h, w = frame_bgr.shape[:2]
         # never enlarge more than 2x: beyond that there is no new detail to find
-        scale = min(self.max_side / float(max(h, w)), 2.0)
+        scale = min(side / float(max(h, w)), 2.0)
         nw, nh = max(32, int(round(w * scale))), max(32, int(round(h * scale)))
         if (nw, nh) != (w, h):
             frame_bgr = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_CUBIC)

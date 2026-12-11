@@ -216,6 +216,7 @@ export async function fetchTwinSnapshot(): Promise<TwinSnapshot> {
 }
 
 export type WhatIfZoneRisk = {
+  before?: number;
   zone_code: string;
   dcrs: number;
   band?: string;
@@ -232,6 +233,7 @@ export type WhatIfResult = {
   dcrs_delta?: number;
   congested_zones?: string[];
   zone_risks?: WhatIfZoneRisk[];
+  options?: { title: string; peak: number; band: string; zone: string }[];
   recommended_actions?: TwinAction[];
   simulation_id?: string;
   persisted?: boolean;
