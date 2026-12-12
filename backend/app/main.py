@@ -46,6 +46,9 @@ async def lifespan(_: FastAPI):
         except Exception as exc:  # noqa: BLE001
             logger.warning("Model warmup skipped: %s", exc)
     yield
+    from app.application.use_cases.live_monitor import live_monitor
+
+    live_monitor.stop()
 
 
 app = FastAPI(

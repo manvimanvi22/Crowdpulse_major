@@ -5,6 +5,7 @@ from app.api.v1.routes import (
     analytics,
     auth,
     decisions,
+    live,
     pipeline,
     reports,
     risk,
@@ -24,9 +25,12 @@ api_router.include_router(auth.router, prefix="/auth", tags=["auth"])
 api_router.include_router(videos.media_router, prefix="/videos", tags=["videos-media"])
 
 # All ops APIs require a valid control-room JWT
+api_router.include_router(live.media_router, prefix="/live", tags=["live-media"])
+
 _protected = [Depends(get_current_user)]
 api_router.include_router(system.router, tags=["system"], dependencies=_protected)
 api_router.include_router(venues.router, prefix="/venues", tags=["venues"], dependencies=_protected)
+api_router.include_router(live.router, prefix="/live", tags=["live"], dependencies=_protected)
 api_router.include_router(videos.router, prefix="/videos", tags=["videos"], dependencies=_protected)
 api_router.include_router(pipeline.router, prefix="/pipeline", tags=["pipeline"], dependencies=_protected)
 api_router.include_router(twin.router, prefix="/twin", tags=["twin"], dependencies=_protected)

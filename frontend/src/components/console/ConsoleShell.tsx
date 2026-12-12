@@ -191,7 +191,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(
-          "nav-rail hidden shrink-0 flex-col transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen",
+          "nav-rail z-40 hidden shrink-0 flex-col transition-[width] duration-200 md:sticky md:top-0 md:flex md:h-screen",
           collapsed ? "w-[72px]" : "w-64",
         )}
       >

@@ -537,3 +537,45 @@ export async function ackAction(body: {
     body: JSON.stringify(body),
   });
 }
+
+/* ---- Live CCTV ---- */
+
+export type LiveCamera = {
+  id: string;
+  name: string;
+  address: string;
+  username: string;
+  area_m2: number | null;
+};
+
+export type LiveCameraInput = Omit<LiveCamera, "id"> & { password: string };
+
+/** The parts of an analysis that the result block shows. */
+export type AnalysisData = Pick<
+  DetectionResult,
+  "backend" | "zone_summary" | "risk_by_zone" | "peak_zone" | "peak_band" | "peak_dcrs" | "annotated_url" | "preview_url" | "timeline"
+> & { summary: Pick<DetectionResult["summary"], "zone_summary"> };
+
+export type LiveStatus = {
+  state: "stopped" | "connecting" | "live" | "reconnecting";
+  message: string | null;
+  camera: LiveCamera | null;
+  result: (AnalysisData & { age_seconds: number; seconds_per_update: number }) | null;
+};
+
+export const fetchLiveCameras = () => request<LiveCamera[]>("/api/v1/live/cameras");
+export const saveLiveCamera = (body: LiveCameraInput) =>
+  request<LiveCamera>("/api/v1/live/cameras", { method: "POST", body: JSON.stringify(body) });
+export const deleteLiveCamera = (id: string) =>
+  request<{ ok: boolean }>(`/api/v1/live/cameras/${id}`, { method: "DELETE" });
+export const testLiveCamera = (body: LiveCameraInput) =>
+  request<{ ok: boolean; message: string }>("/api/v1/live/test", { method: "POST", body: JSON.stringify(body) }, 30_000);
+export const startLive = (id: string) => request<LiveStatus>(`/api/v1/live/start/${id}`, { method: "POST" });
+export const stopLive = () => request<LiveStatus>("/api/v1/live/stop", { method: "POST" });
+export const fetchLiveStatus = () => request<LiveStatus>("/api/v1/live/status");
+
+/** The camera picture needs the login token, so it is fetched rather than linked. */
+export async function fetchLiveFrame(): Promise<Blob | null> {
+  const res = await fetch(`${API}/api/v1/live/frame`, { cache: "no-store", headers: authHeaders() });
+  return res.status === 200 ? res.blob() : null;
+}
