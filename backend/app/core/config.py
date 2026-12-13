@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     density_weights: str = "QNRF"       # QNRF (very dense) | SHA (dense) | SHB (sparse)
     density_max_side: int = 1536
     density_switch_count: int = 150     # auto: switch to density mode above this estimated count
+    density_check_min_count: int = 40   # auto: below the switch count, cross-check the detector from this estimate
+    density_detector_ratio: float = 0.5 # auto: use density if detector count < ratio * density estimate
     static_filter_max_conf: float = 0.65
     warm_models_on_startup: bool = True
 

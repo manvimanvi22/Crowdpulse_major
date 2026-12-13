@@ -91,6 +91,21 @@ def _ensure_weights(name: str) -> Path:
     return path
 
 
+class ClipDetail:
+    """Remembers, for one clip, whether the slow enlarged pass was ever needed. A camera view stays
+    the same all clip long, so if the first few frames did not need it, the rest skip it (about 4x
+    faster) and give the same counts."""
+
+    LEARN_FRAMES = 3
+
+    def __init__(self) -> None:
+        self.votes: list[bool] = []
+
+    @property
+    def skip_detail(self) -> bool:
+        return len(self.votes) >= self.LEARN_FRAMES and not any(self.votes)
+
+
 class DensityCounter:
     """Estimate people count + density map for one BGR frame."""
 
@@ -120,7 +135,7 @@ class DensityCounter:
     def label(self) -> str:
         return f"dm-count/{self.weights.lower()}"
 
-    def estimate(self, frame_bgr: np.ndarray) -> tuple[float, np.ndarray]:
+    def estimate(self, frame_bgr: np.ndarray, clip: "ClipDetail | None" = None) -> tuple[float, np.ndarray]:
         """Return (total_count, density_map). The density map sums to the count and is at a lower
         resolution than the frame; use :func:`resize_density` to map it back onto the frame.
 
@@ -130,8 +145,13 @@ class DensityCounter:
         count, den = self._estimate_at(frame_bgr, min(NORMAL_SIDE, self.max_side))
         if self.max_side <= NORMAL_SIDE:
             return count, den
+        if clip is not None and clip.skip_detail:
+            return count, den
         big_count, big_den = self._estimate_at(frame_bgr, self.max_side)
-        if count >= VERY_DENSE or big_count > HIDDEN_CROWD * max(count, 100):
+        use_big = count >= VERY_DENSE or big_count > HIDDEN_CROWD * max(count, 100)
+        if clip is not None:
+            clip.votes.append(use_big)
+        if use_big:
             return big_count, big_den
         return count, den
 

@@ -271,6 +271,126 @@ def window_result(result, risk: dict, number: int, started: float) -> dict:
     }
 
 
+async def load_zones() -> list[dict]:
+    async with SessionLocal() as session:
+        return await ProcessVideoUseCase(session)._load_zones(None)
+
+
+async def analyse_window(clip: Path, folder: Path, number: int, previous: int, area_m2: float | None, frames: int, stride: int):
+    """Analyse one short clip exactly like an uploaded video. Returns the risk and the result."""
+    started = time.time()
+    result = await asyncio.to_thread(
+        process_video_file,
+        str(clip),
+        frame_stride=stride,
+        max_frames=frames,
+        venue_zones=await load_zones(),
+        annotated_out=folder / f"{number}_annotated.mp4",
+        preview_out=folder / f"{number}_preview.jpg",
+        visible_area_m2=area_m2 or None,
+    )
+    ProcessVideoUseCase(None)._push_zone_counts_to_twin(result.zone_summary, density_mode=result.backend == "density-map")
+    risk = EvaluateVenueRiskUseCase().execute()
+    drop_settled_alerts()
+    for old in folder.glob("*_*.*"):  # keep only the two newest windows
+        if int(old.name.split("_")[0]) not in (number, previous):
+            old.unlink(missing_ok=True)
+    return risk, window_result(result, risk, number, started)
+
+
+async def record_history(risk: dict, alerts: list[dict]) -> None:
+    """Keep history for analytics and reports."""
+    try:
+        async with SessionLocal() as session:
+            for card in risk.get("zones", []):
+                if card["risk"]["dcrs"] is None:
+                    continue
+                session.add(
+                    RiskSnapshotModel(
+                        zone_id=UUID(card["zone"]["id"]),
+                        dcrs=float(card["risk"]["dcrs"]),
+                        band=str(card["risk"]["band"]),
+                        metrics=card.get("metrics") or {},
+                        features=card.get("features") or {},
+                        explanation=card.get("explanation") or {},
+                        source="live",
+                    )
+                )
+            for alert in alerts:
+                await session.merge(
+                    AlertModel(
+                        id=UUID(alert["id"]),
+                        zone_id=UUID(alert["zone_id"]),
+                        severity=alert["severity"],
+                        status="open",
+                        dcrs=float(alert["dcrs"]),
+                        band=str(alert["band"]),
+                        explanation={
+                            **(alert.get("explanation") or {}),
+                            "actions": alert.get("actions"),
+                            "rationale": alert.get("rationale"),
+                        },
+                    )
+                )
+            await session.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("live: could not save history")
+
+
+class BrowserWebcam:
+    """Pictures sent by the operator's browser from the webcam of the computer they are using."""
+
+    MAX_PICTURES = 12
+    MAX_BYTES = 6_000_000
+    SIDE = 1280
+
+    def __init__(self):
+        self.busy = False
+        self.number = int(time.time())
+        self.saved_alerts: set[str] = set()
+        self.last_saved = 0.0
+
+    async def analyse(self, pictures: list[bytes], area_m2: float | None) -> dict:
+        if self.busy:
+            raise BusyError()
+        self.busy = True
+        try:
+            frames = []
+            for data in pictures[: self.MAX_PICTURES]:
+                if len(data) > self.MAX_BYTES:
+                    raise ValueError("A picture is too large")
+                frame = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                if frame is None:
+                    raise ValueError("A picture could not be read")
+                if float(frame.std()) >= BLANK_SPREAD:
+                    scale = min(1.0, self.SIDE / max(frame.shape[:2]))
+                    frames.append(cv2.resize(frame, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else frame)
+            if not frames:
+                raise ValueError("The camera picture is blank. Check the camera.")
+            folder = Path(settings.video_upload_dir) / "live"
+            folder.mkdir(parents=True, exist_ok=True)
+            clip = folder / "browserclip.mp4"
+            height, width = frames[0].shape[:2]
+            writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 2, (width, height))
+            for frame in frames:
+                writer.write(cv2.resize(frame, (width, height)))
+            writer.release()
+            previous, self.number = self.number, self.number + 1
+            risk, result = await analyse_window(clip, folder, self.number, previous, area_m2, len(frames), 1)
+            new = [a for a in twin_store.alerts if a["id"] not in self.saved_alerts]
+            if new or time.time() - self.last_saved >= SNAPSHOT_EVERY:
+                await record_history(risk, new)
+                self.saved_alerts.update(a["id"] for a in new)
+                self.last_saved = time.time()
+            return {**result, "age_seconds": 0}
+        finally:
+            self.busy = False
+
+
+class BusyError(Exception):
+    """The previous set of pictures is still being analysed."""
+
+
 class LiveMonitor:
     """One camera at a time."""
 
@@ -311,35 +431,17 @@ class LiveMonitor:
                 continue
             try:
                 previous, number = number, number + 1
-                started = time.time()
                 clip = folder / f"clip{id(reader)}.mp4"
                 if not await asyncio.to_thread(record_clip, reader, clip):
                     self.error = "The camera picture is blank. Check the camera."
                     continue
-                zones = await self._zones()
-                result = await asyncio.to_thread(
-                    process_video_file,
-                    str(clip),
-                    frame_stride=settings.demo_frame_stride,
-                    max_frames=CLIP_SAMPLES,
-                    venue_zones=zones,
-                    annotated_out=folder / f"{number}_annotated.mp4",
-                    preview_out=folder / f"{number}_preview.jpg",
-                    visible_area_m2=camera.get("area_m2") or None,
+                risk, window = await analyse_window(
+                    clip, folder, number, previous, camera.get("area_m2"), CLIP_SAMPLES, settings.demo_frame_stride
                 )
-                analysis = ProcessVideoUseCase(None)
-                analysis._push_zone_counts_to_twin(result.zone_summary, density_mode=result.backend == "density-map")
-                risk = EvaluateVenueRiskUseCase().execute()
-                drop_settled_alerts()
-                self.number = number
-                self.result = window_result(result, risk, number, started)
-                self.error = None
-                for old in folder.glob("*_*.*"):  # keep only the two newest windows
-                    if int(old.name.split("_")[0]) not in (number, previous):
-                        old.unlink(missing_ok=True)
+                self.number, self.result, self.error = number, window, None
                 new = [a for a in twin_store.alerts if a["id"] not in saved_alerts]
                 if new or time.time() - last_saved >= SNAPSHOT_EVERY:
-                    await self._record(risk, new)
+                    await record_history(risk, new)
                     saved_alerts.update(a["id"] for a in new)
                     last_saved = time.time()
             except asyncio.CancelledError:
@@ -348,48 +450,6 @@ class LiveMonitor:
                 logger.exception("live: analysis failed")
                 self.error = f"Analysis failed: {exc}"
                 await asyncio.sleep(2.0)
-
-    async def _zones(self) -> list[dict]:
-        async with SessionLocal() as session:
-            return await ProcessVideoUseCase(session)._load_zones(None)
-
-    async def _record(self, risk: dict, alerts: list[dict]) -> None:
-        """Keep history for analytics and reports."""
-        try:
-            async with SessionLocal() as session:
-                for card in risk.get("zones", []):
-                    if card["risk"]["dcrs"] is None:
-                        continue
-                    session.add(
-                        RiskSnapshotModel(
-                            zone_id=UUID(card["zone"]["id"]),
-                            dcrs=float(card["risk"]["dcrs"]),
-                            band=str(card["risk"]["band"]),
-                            metrics=card.get("metrics") or {},
-                            features=card.get("features") or {},
-                            explanation=card.get("explanation") or {},
-                            source="live",
-                        )
-                    )
-                for alert in alerts:
-                    await session.merge(
-                        AlertModel(
-                            id=UUID(alert["id"]),
-                            zone_id=UUID(alert["zone_id"]),
-                            severity=alert["severity"],
-                            status="open",
-                            dcrs=float(alert["dcrs"]),
-                            band=str(alert["band"]),
-                            explanation={
-                                **(alert.get("explanation") or {}),
-                                "actions": alert.get("actions"),
-                                "rationale": alert.get("rationale"),
-                            },
-                        )
-                    )
-                await session.commit()
-        except Exception:  # noqa: BLE001
-            logger.exception("live: could not save history")
 
     def status(self) -> dict:
         if not self.reader or not self.camera:
@@ -427,3 +487,4 @@ class LiveMonitor:
 
 camera_store = CameraStore()
 live_monitor = LiveMonitor()
+browser_webcam = BrowserWebcam()

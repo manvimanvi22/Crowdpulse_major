@@ -579,3 +579,42 @@ export async function fetchLiveFrame(): Promise<Blob | null> {
   const res = await fetch(`${API}/api/v1/live/frame`, { cache: "no-store", headers: authHeaders() });
   return res.status === 200 ? res.blob() : null;
 }
+
+/** Pictures from the webcam of the computer in use, sent as a set and analysed like an uploaded video. */
+export async function sendWebcamPictures(
+  pictures: Blob[],
+  areaM2: number | null,
+): Promise<NonNullable<LiveStatus["result"]>> {
+  const form = new FormData();
+  pictures.forEach((blob, i) => form.append("pictures", blob, `picture${i}.jpg`));
+  if (areaM2) form.append("area_m2", String(areaM2));
+  const token = getToken();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10 * 60 * 1000);
+  let res: Response;
+  try {
+    res = await fetch(`${API}/api/v1/live/browser/pictures`, {
+      method: "POST",
+      body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") throw new ApiError("The server took too long to answer.");
+    throw new ApiError(apiUnreachableMessage());
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    handleUnauthorized(res.status);
+    let detail = `Webcam pictures were not accepted (${res.status})`;
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(detail, res.status);
+  }
+  return res.json();
+}

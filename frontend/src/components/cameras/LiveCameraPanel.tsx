@@ -16,6 +16,7 @@ import {
   testLiveCamera,
 } from "@/services/api";
 import { AnalysisResult } from "@/components/cameras/AnalysisResult";
+import { WebcamMonitor } from "@/components/cameras/WebcamPanel";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { DecisionQueue } from "@/components/risk/DecisionQueue";
 import { Empty, Section } from "@/components/console/ui";
@@ -35,9 +36,10 @@ export function LiveCameraPanel() {
   const [picture, setPicture] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [webcamOn, setWebcamOn] = useState(false);
+  const [webcamArea, setWebcamArea] = useState("");
 
   const watching = !!status && status.state !== "stopped";
-  const webcam = form.address === "webcam";
 
   const fail = (e: unknown) => setNote({ ok: false, text: e instanceof ApiError ? e.message : "Something went wrong" });
 
@@ -133,6 +135,10 @@ export function LiveCameraPanel() {
     </label>
   );
 
+  if (webcamOn) {
+    return <WebcamMonitor areaM2={webcamArea ? Number(webcamArea) : null} alerts={<LiveAlerts />} onStop={() => setWebcamOn(false)} />;
+  }
+
   if (watching && status.camera) {
     const { camera, result } = status;
     return (
@@ -170,25 +176,15 @@ export function LiveCameraPanel() {
 
   return (
     <div className="grid items-start gap-5 xl:grid-cols-12">
-      <Section title="Connect a CCTV camera" hint="Get the stream address from your CCTV administrator" className="xl:col-span-7">
+      <div className="min-w-0 space-y-5 xl:col-span-7">
+      <Section title="Connect a CCTV camera" hint="Get the stream address from your CCTV administrator">
         <form className="space-y-4" onSubmit={onStart}>
           {field("name", "Camera name", { placeholder: "For example Gate C entrance", maxLength: 80, required: true })}
-          {webcam ? (
-            <p className="notice notice-ok">
-              Using the webcam of the computer that runs CrowdPulse.{" "}
-              <button type="button" className="font-semibold underline" onClick={() => setForm({ ...form, address: "" })}>
-                Use a CCTV address instead
-              </button>
-            </p>
-          ) : (
-            <>
-              {field("address", "Stream address", { placeholder: "rtsp://192.168.1.64:554/stream1", required: true })}
-              <div className="grid grid-cols-2 gap-3">
-                {field("username", "CCTV username", { autoComplete: "off" })}
-                {field("password", "CCTV password", { type: "password", autoComplete: "new-password" })}
-              </div>
-            </>
-          )}
+          {field("address", "Stream address", { placeholder: "rtsp://192.168.1.64:554/stream1", required: true })}
+          <div className="grid grid-cols-2 gap-3">
+            {field("username", "CCTV username", { autoComplete: "off" })}
+            {field("password", "CCTV password", { type: "password", autoComplete: "new-password" })}
+          </div>
           {field("area_m2", "Ground area the camera covers, in m² (optional)", { type: "number", min: 1, step: "any", placeholder: "For example 120" })}
           {note && <p className={`notice ${note.ok ? "notice-ok" : "notice-error"}`} role="status">{note.text}</p>}
           <div className="flex flex-wrap gap-2">
@@ -196,14 +192,32 @@ export function LiveCameraPanel() {
             <button type="button" className="btn-ghost" disabled={busy || !complete} onClick={onTest}>
               {busy ? "Please wait…" : "Test connection"}
             </button>
-            {!webcam && (
-              <button type="button" className="btn-ghost" onClick={() => setForm({ ...form, address: "webcam", username: "", password: "" })}>
-                Use this computer&apos;s webcam
-              </button>
-            )}
           </div>
         </form>
       </Section>
+      <Section title="Use this computer's webcam" hint="For a laptop or PC with a webcam">
+        <div className="space-y-4">
+          <p className="text-sm text-mist">
+            Your browser opens the webcam of the computer you are using, and the pictures are analysed like an uploaded video.
+          </p>
+          <label className="block">
+            <span className="field-label">Ground area the camera covers, in m² (optional)</span>
+            <input
+              className="field"
+              type="number"
+              min={1}
+              step="any"
+              placeholder="For example 120"
+              value={webcamArea}
+              onChange={(e) => setWebcamArea(e.target.value)}
+            />
+          </label>
+          <button type="button" className="btn-ghost" onClick={() => setWebcamOn(true)}>
+            Use this computer&apos;s webcam
+          </button>
+        </div>
+      </Section>
+      </div>
       <Section title="Saved cameras" className="xl:col-span-5">
         {!cameras.length && <Empty title="No cameras yet">A camera is saved when you start monitoring it.</Empty>}
         <ul className="divide-y divide-line text-sm text-ink">

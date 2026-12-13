@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -93,3 +93,19 @@ async def frame():
     if data is None:
         return Response(status_code=204)
     return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/browser/pictures")
+async def browser_pictures(pictures: list[UploadFile] = File(...), area_m2: float | None = Form(None)):
+    """Pictures from the webcam of the computer the operator is using, analysed like an uploaded video."""
+    if not pictures or len(pictures) > live.BrowserWebcam.MAX_PICTURES:
+        raise HTTPException(status_code=422, detail="Send between 1 and 12 pictures")
+    if area_m2 is not None and not 0 < area_m2 <= 1_000_000:
+        raise HTTPException(status_code=422, detail="Ground area must be above 0")
+    data = [await p.read() for p in pictures]
+    try:
+        return await live.browser_webcam.analyse(data, area_m2)
+    except live.BusyError as exc:
+        raise HTTPException(status_code=409, detail="Still analysing the previous pictures") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

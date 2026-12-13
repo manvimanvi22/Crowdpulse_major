@@ -16,7 +16,7 @@ import numpy as np
 from app.ai.perception.analytics import TrackSample, compute_zone_analytics
 from app.ai.perception.detector import PersonDetector, get_person_detector
 from app.ai.perception.static_filter import suppress_static_detections
-from app.ai.perception.density_counter import get_density_counter, heatmap_overlay, resize_density
+from app.ai.perception.density_counter import ClipDetail, get_density_counter, heatmap_overlay, resize_density
 from app.core.config import settings
 from app.ai.perception.tracker import CentroidTracker, Track
 from app.ai.perception.zone_assigner import ZoneAssigner, ZoneDef, zones_from_venue_dict
@@ -300,7 +300,7 @@ def _draw_density(frame: np.ndarray, den: np.ndarray, total: float, zone_counts:
     return out
 
 
-def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int):
+def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int, height: int, clip=None):
     """Return (use_density, counter). 'auto' probes a few frames and switches when the crowd is dense."""
     mode = (mode or "auto").lower()
     if mode == "detect":
@@ -314,14 +314,17 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
         return True, counter
     # auto: probe at 25%, 50%, 75% of the clip
     estimates: list[float] = []
+    frames: list[np.ndarray] = []
     for frac in (0.25, 0.5, 0.75):
         if total > 0:
             cap.set(cv2.CAP_PROP_POS_FRAMES, int(total * frac))
         ok, f = cap.read()
         if not ok or f is None:
             continue
-        n, _ = counter.estimate(_maybe_downscale(f))
+        small = _maybe_downscale(f)
+        n, _ = counter.estimate(small, clip)
         estimates.append(n)
+        frames.append(small)
         if total <= 0:
             break
     cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -329,8 +332,21 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
         return False, None
     est = float(np.median(estimates))
     use = est >= settings.density_switch_count
-    logger.info("pipeline.mode auto probe estimates=%s median=%.0f threshold=%s -> %s",
-                [int(e) for e in estimates], est, settings.density_switch_count, "DENSITY" if use else "detect")
+    det_median = None
+    if not use and est >= settings.density_check_min_count:
+        # Medium crowd: the person detector misses people in top-down / wide shots.
+        # Run it on the same frames; if it sees far fewer people than the density
+        # counter, trust the density counter.
+        try:
+            det = get_person_detector()
+            det_counts = [len(det.detect(f)) for f in frames]
+            det_median = float(np.median(det_counts))
+            use = det_median < settings.density_detector_ratio * est
+        except Exception as exc:
+            logger.warning("pipeline.mode detector cross-check failed (%s)", exc)
+    logger.info("pipeline.mode auto probe estimates=%s median=%.0f detector=%s threshold=%s -> %s",
+                [int(e) for e in estimates], est, det_median, settings.density_switch_count,
+                "DENSITY" if use else "detect")
     return use, counter if use else None
 
 
@@ -416,7 +432,8 @@ def process_video_file(
 
     zone_defs = zones or zones_from_venue_dict(venue_zones or [])
     assigner = ZoneAssigner(zone_defs, width, height) if zone_defs else None
-    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height)
+    clip_detail = ClipDetail()
+    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height, clip_detail)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
     pending_flow: dict | None = None
@@ -502,7 +519,7 @@ def process_video_file(
         frame = _maybe_downscale(frame)
 
         if use_density:
-            d_total, d_map = dcounter.estimate(full_frame)
+            d_total, d_map = dcounter.estimate(full_frame, clip_detail)
             fh, fw_ = frame.shape[:2]
             label_full = None
             zone_counts_f: dict[str, float] = {}
