@@ -9,7 +9,7 @@ import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
 import { BAND_SOFT, BAND_TEXT, bandOfScore, PulseGlyph } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
-import { useUploadJob } from "@/services/uploadJob";
+import { acceptNotifyAsk, dismissToast, initNotifyAsk, openResult, snoozeNotifyAsk, useUploadJob } from "@/services/uploadJob";
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -42,6 +42,117 @@ function Brand({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+const TOAST_BADGE = {
+  ok: { bg: "#30d158", icon: "check" },
+  warn: { bg: "#ff9f0a", icon: "alert" },
+  bad: { bg: "#ff453a", icon: "close" },
+} as const;
+
+/** Looks like a macOS notification: frosted glass, app icon with a status badge, bold app name and title. */
+function AnalysisToast() {
+  const { toast } = useUploadJob();
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(dismissToast, 8000);
+    return () => clearTimeout(id);
+  }, [toast]);
+  if (!toast) return null;
+  const badge = TOAST_BADGE[toast.tone];
+  return (
+    <div className="pointer-events-none fixed right-4 top-4 z-[60] w-[360px] max-w-[calc(100vw-2rem)]" role="status" aria-live="polite">
+      <Link
+        href="/"
+        onClick={openResult}
+        className="pointer-events-auto flex items-start gap-3 rounded-[24px] px-4 py-3.5"
+        style={{
+          background: "rgba(11,61,74,0.84)",
+          backdropFilter: "blur(26px) saturate(160%)",
+          WebkitBackdropFilter: "blur(26px) saturate(160%)",
+          border: "0.5px solid rgba(255,255,255,0.22)",
+          boxShadow: "0 16px 38px rgba(6,40,50,0.32), 0 1px 3px rgba(0,0,0,0.12)",
+          animation: "cp-toast-in .55s cubic-bezier(.16,1,.3,1)",
+          color: "#ffffff",
+        }}
+      >
+        <span
+          className="relative grid h-10 w-10 shrink-0 place-items-center rounded-[10px]"
+          style={{ background: "#fff", color: "#0b6b78" }}
+        >
+          <PulseGlyph size={22} />
+          <span
+            className="absolute -bottom-1 -right-1 grid h-[17px] w-[17px] place-items-center rounded-full text-white"
+            style={{ background: badge.bg, border: "1.5px solid #0e4452" }}
+          >
+            <Icon name={badge.icon} size={10} />
+          </span>
+        </span>
+        <span className="min-w-0 text-[13px] leading-[1.35]">
+          <span className="block font-bold" style={{ color: "#9fe3ea" }}>CrowdPulse</span>
+          <span className="block truncate font-bold">{toast.title}</span>
+          <span className="block" style={{ color: "rgba(255,255,255,0.86)" }}>{toast.body}</span>
+        </span>
+      </Link>
+      <style>{"@keyframes cp-toast-in{from{opacity:0;transform:translateY(-18px) scale(.97)}to{opacity:1;transform:none}}"}</style>
+    </div>
+  );
+}
+
+/** Small message that asks once to turn on notifications. The real browser box opens when "Turn on" is clicked. */
+function NotifyAsk() {
+  const { ask, toast } = useUploadJob();
+  useEffect(() => {
+    const id = setTimeout(initNotifyAsk, 1800);
+    return () => clearTimeout(id);
+  }, []);
+  if (!ask || toast) return null;
+  return (
+    <div className="pointer-events-none fixed right-4 top-4 z-[60] w-[360px] max-w-[calc(100vw-2rem)]" role="dialog" aria-label="Turn on notifications">
+      <div
+        className="pointer-events-auto flex items-start gap-3 rounded-[24px] px-4 py-3.5"
+        style={{
+          background: "rgba(11,61,74,0.84)",
+          backdropFilter: "blur(26px) saturate(160%)",
+          WebkitBackdropFilter: "blur(26px) saturate(160%)",
+          border: "0.5px solid rgba(255,255,255,0.22)",
+          boxShadow: "0 16px 38px rgba(6,40,50,0.32), 0 1px 3px rgba(0,0,0,0.12)",
+          animation: "cp-toast-in .55s cubic-bezier(.16,1,.3,1)",
+          color: "#ffffff",
+        }}
+      >
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-[10px]" style={{ background: "#fff", color: "#0b6b78" }}>
+          <Icon name="bell" size={20} />
+        </span>
+        <span className="min-w-0 text-[13px] leading-[1.35]">
+          <span className="block font-bold" style={{ color: "#9fe3ea" }}>CrowdPulse</span>
+          <span className="block font-bold">Get notified when analysis finishes</span>
+          <span className="block" style={{ color: "rgba(255,255,255,0.86)" }}>
+            We'll tell you when a clip is done, even if you are in another tab.
+          </span>
+          <span className="mt-2.5 flex gap-2">
+            <button
+              type="button"
+              onClick={() => void acceptNotifyAsk()}
+              className="rounded-full px-3.5 py-1.5 text-[12.5px] font-semibold"
+              style={{ background: "#fff", color: "#0b3d4a" }}
+            >
+              Turn on
+            </button>
+            <button
+              type="button"
+              onClick={snoozeNotifyAsk}
+              className="rounded-full px-3.5 py-1.5 text-[12.5px] font-medium"
+              style={{ background: "rgba(255,255,255,0.14)", color: "#fff" }}
+            >
+              Not now
+            </button>
+          </span>
+        </span>
+      </div>
+      <style>{"@keyframes cp-toast-in{from{opacity:0;transform:translateY(-18px) scale(.97)}to{opacity:1;transform:none}}"}</style>
+    </div>
+  );
+}
+
 function JobChip({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const job = useUploadJob();
@@ -49,9 +160,12 @@ function JobChip({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
   return (
     <div className="px-3 pb-3">
       <Link
-        href="/upload"
-        onClick={onNavigate}
-        title={job.busy ? "Analysing your clip" : "Analysis finished. Open Video Upload"}
+        href={job.busy ? "/upload" : "/"}
+        onClick={() => {
+          if (!job.busy) openResult();
+          onNavigate?.();
+        }}
+        title={job.busy ? "Analysing your clip" : "Analysis finished. Open the dashboard"}
         className={clsx(
           "flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-xs font-semibold text-accent",
           collapsed && "justify-center px-0",
@@ -59,7 +173,7 @@ function JobChip({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (
         aria-live="polite"
       >
         <span className={clsx("inline-block h-2 w-2 shrink-0 rounded-full bg-accent", job.busy && "animate-pulse")} />
-        {!collapsed && <span className="truncate">{job.busy ? "Analysing your clip…" : "Analysis finished. Open Video Upload"}</span>}
+        {!collapsed && <span className="truncate">{job.busy ? "Analysing your clip…" : "Analysis ready. Open"}</span>}
       </Link>
     </div>
   );
@@ -212,6 +326,8 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="cp-console md:flex">
+      <AnalysisToast />
+      <NotifyAsk />
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(

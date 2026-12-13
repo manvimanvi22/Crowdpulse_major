@@ -15,7 +15,7 @@ import {
 } from "@/services/api";
 import { Empty, Section } from "@/components/console/ui";
 import { Icon } from "@/components/console/icons";
-import { finishJob, patchJob, registerViewer, useUploadJob } from "@/services/uploadJob";
+import { announceDone, announceFailed, finishJob, patchJob, registerViewer, refreshNotifyPermission, useUploadJob } from "@/services/uploadJob";
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
@@ -43,7 +43,7 @@ export function VideoUploadPanel({
   const [file, setFile] = useState<File | null>(null);
   const [videos, setVideos] = useState<VideoAsset[]>([]);
   // The job's progress and result live in a shared store, so they survive opening another page.
-  const { busy, phase, message, warning, error, lastResult } = useUploadJob();
+  const { busy, phase, message, warning, error, lastResult, notify } = useUploadJob();
   const setBusy = (v: boolean) => patchJob({ busy: v });
   const setPhase = (v: "idle" | "upload" | "analyze" | "detect" | "pipeline") => patchJob({ phase: v });
   const setMessage = (v: string | null) => patchJob({ message: v });
@@ -67,6 +67,7 @@ export function VideoUploadPanel({
   }, []);
 
   useEffect(() => registerViewer(), []);
+  useEffect(() => refreshNotifyPermission(), []);
 
   useEffect(() => {
     refresh();
@@ -114,6 +115,7 @@ export function VideoUploadPanel({
         visible_area_m2: visibleAreaM2,
       });
       setLastResult(result);
+      announceDone(result);
       if (result.annotated_url && result.video?.id) {
         onDetectionReady?.({
           videoId: result.video.id,
@@ -138,6 +140,7 @@ export function VideoUploadPanel({
       await onTwinInvalidate?.(result.twin || null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "CCTV analysis failed");
+      announceFailed(e instanceof ApiError ? e.message : "Something went wrong.");
       setMessage(null);
     } finally {
       finishJob();
@@ -153,6 +156,7 @@ export function VideoUploadPanel({
     try {
       const result = await processVideo(id);
       setLastResult(result);
+      announceDone(result);
       if (result.annotated_url && result.video?.id) {
         onDetectionReady?.({
           videoId: result.video.id,
@@ -182,6 +186,7 @@ export function VideoUploadPanel({
       await onTwinInvalidate?.(null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Detection failed");
+      announceFailed(e instanceof ApiError ? e.message : "Something went wrong.");
       setMessage(null);
     } finally {
       finishJob();
@@ -231,6 +236,7 @@ export function VideoUploadPanel({
               },
       );
       setLastResult(result);
+      announceDone(result);
       if (result.annotated_url && result.video?.id) {
         onDetectionReady?.({
           videoId: result.video.id,
@@ -255,6 +261,7 @@ export function VideoUploadPanel({
       await onTwinInvalidate?.(result.twin || null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Pipeline failed");
+      announceFailed(e instanceof ApiError ? e.message : "Something went wrong.");
       setMessage(null);
     } finally {
       finishJob();
@@ -359,6 +366,12 @@ export function VideoUploadPanel({
               Re-run latest
             </button>
           </div>
+
+          {notify === "denied" && (
+            <p className="mt-4 text-xs text-mist">
+              Notifications are blocked for this site. To get a message when an analysis finishes, allow them in your browser settings.
+            </p>
+          )}
 
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
             <span className="mr-1 text-xs text-mist">Try a sample</span>
