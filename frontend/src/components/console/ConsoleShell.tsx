@@ -9,6 +9,7 @@ import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
 import { BAND_SOFT, BAND_TEXT, bandOfScore, PulseGlyph } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
+import { useUploadJob } from "@/services/uploadJob";
 
 const greeting = () => {
   const h = new Date().getHours();
@@ -37,6 +38,29 @@ function Brand({ collapsed }: { collapsed: boolean }) {
           <div className="truncate text-xs text-mist">Crowd safety intelligence</div>
         </div>
       )}
+    </div>
+  );
+}
+
+function JobChip({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
+  const pathname = usePathname();
+  const job = useUploadJob();
+  if (pathname === "/upload" || !(job.busy || job.unseen)) return null;
+  return (
+    <div className="px-3 pb-3">
+      <Link
+        href="/upload"
+        onClick={onNavigate}
+        title={job.busy ? "Analysing your clip" : "Analysis finished. Open Video Upload"}
+        className={clsx(
+          "flex items-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-xs font-semibold text-accent",
+          collapsed && "justify-center px-0",
+        )}
+        aria-live="polite"
+      >
+        <span className={clsx("inline-block h-2 w-2 shrink-0 rounded-full bg-accent", job.busy && "animate-pulse")} />
+        {!collapsed && <span className="truncate">{job.busy ? "Analysing your clip…" : "Analysis finished. Open Video Upload"}</span>}
+      </Link>
     </div>
   );
 }
@@ -197,6 +221,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       >
         <Brand collapsed={collapsed} />
         <NavList collapsed={collapsed} />
+        <JobChip collapsed={collapsed} />
         <div className="space-y-2 border-t border-line p-3">
           <button
             type="button"
@@ -223,6 +248,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
             <NavList collapsed={false} onNavigate={() => setDrawer(false)} />
+            <JobChip collapsed={false} onNavigate={() => setDrawer(false)} />
             <div className="border-t border-line p-3">
               <UserMenu user={user} variant="card" />
             </div>

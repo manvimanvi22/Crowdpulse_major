@@ -15,6 +15,7 @@ import {
 } from "@/services/api";
 import { Empty, Section } from "@/components/console/ui";
 import { Icon } from "@/components/console/icons";
+import { finishJob, patchJob, registerViewer, useUploadJob } from "@/services/uploadJob";
 
 const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
 
@@ -24,7 +25,6 @@ function formatBytes(n: number): string {
   return `${(n / (1024 * 1024))?.toFixed(1)} MB`;
 }
 
-type Phase = "idle" | "upload" | "analyze" | "detect" | "pipeline";
 
 export function VideoUploadPanel({
   onTwinInvalidate,
@@ -42,13 +42,15 @@ export function VideoUploadPanel({
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [videos, setVideos] = useState<VideoAsset[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [message, setMessage] = useState<string | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // The job's progress and result live in a shared store, so they survive opening another page.
+  const { busy, phase, message, warning, error, lastResult } = useUploadJob();
+  const setBusy = (v: boolean) => patchJob({ busy: v });
+  const setPhase = (v: "idle" | "upload" | "analyze" | "detect" | "pipeline") => patchJob({ phase: v });
+  const setMessage = (v: string | null) => patchJob({ message: v });
+  const setWarning = (v: string | null) => patchJob({ warning: v });
+  const setError = (v: string | null) => patchJob({ error: v });
+  const setLastResult = (v: DetectionResult | null) => patchJob({ lastResult: v });
   const [engine, setEngine] = useState<string>("");
-  const [lastResult, setLastResult] = useState<DetectionResult | null>(null);
   const [progressPulse, setProgressPulse] = useState(0);
   const [visibleArea, setVisibleArea] = useState<string>("");
   const areaNum = Number(visibleArea);
@@ -63,6 +65,8 @@ export function VideoUploadPanel({
       if (e instanceof ApiError) setError(e.message);
     }
   }, []);
+
+  useEffect(() => registerViewer(), []);
 
   useEffect(() => {
     refresh();
@@ -136,8 +140,7 @@ export function VideoUploadPanel({
       setError(e instanceof ApiError ? e.message : "CCTV analysis failed");
       setMessage(null);
     } finally {
-      setBusy(false);
-      setPhase("idle");
+      finishJob();
     }
   };
 
@@ -181,8 +184,7 @@ export function VideoUploadPanel({
       setError(e instanceof ApiError ? e.message : "Detection failed");
       setMessage(null);
     } finally {
-      setBusy(false);
-      setPhase("idle");
+      finishJob();
     }
   };
 
@@ -255,8 +257,7 @@ export function VideoUploadPanel({
       setError(e instanceof ApiError ? e.message : "Pipeline failed");
       setMessage(null);
     } finally {
-      setBusy(false);
-      setPhase("idle");
+      finishJob();
     }
   };
 
