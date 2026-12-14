@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     yolo_model_name: str = "yolov8n.pt"
     yolo_imgsz: int = 640
     yolo_conf: float = 0.22
+    yolo_device: str = "auto"           # auto = Nvidia GPU, else Apple GPU, else CPU; or force "cpu", "mps", "cuda:0"
+    yolo_engine: str = "auto"           # auto = ONNX on CPU (faster, same counts), else PyTorch; or force "torch"
     yolo_iou: float = 0.45
     # Tiled detection for wide / dense crowd shots: auto | on | off
     yolo_tiling: str = "auto"

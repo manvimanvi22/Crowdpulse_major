@@ -6,6 +6,8 @@ import dataclasses
 
 import logging
 import math
+import queue
+import threading
 import subprocess
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -115,6 +117,8 @@ def transcode_to_h264(src: Path, dest: Path, *, fps: float | None = None, timeou
         str(src),
         "-c:v",
         "libx264",
+        "-preset",
+        "veryfast",
         "-pix_fmt",
         "yuv420p",
         "-movflags",
@@ -350,14 +354,88 @@ def _choose_count_mode(cap: cv2.VideoCapture, total: int, mode: str, width: int,
     return use, counter if use else None
 
 
+class _PrefetchCap:
+    """Drop-in `read()` that decodes frames in a background thread, so decoding overlaps with detection."""
+
+    def __init__(self, cap: cv2.VideoCapture, depth: int = 4) -> None:
+        self._cap = cap
+        self._q: queue.Queue = queue.Queue(maxsize=depth)
+        self._stop = threading.Event()
+        self._t = threading.Thread(target=self._run, daemon=True)
+        self._t.start()
+
+    def _put(self, item) -> bool:
+        for _ in range(300):  # give up after ~60 s if nobody is reading any more
+            if self._stop.is_set():
+                return False
+            try:
+                self._q.put(item, timeout=0.2)
+                return True
+            except queue.Full:
+                continue
+        return False
+
+    def _run(self) -> None:
+        try:
+            while not self._stop.is_set():
+                ok, frame = self._cap.read()
+                if not self._put((ok, frame)) or not ok:
+                    return
+        except Exception:  # noqa: BLE001 - end the stream on any decode error
+            self._put((False, None))
+
+    def read(self):
+        return self._q.get()
+
+    def close(self) -> None:
+        self._stop.set()
+        self._t.join(timeout=3)
+
+
+class _AsyncSink:
+    """Writes the annotated video and evidence pictures in a background thread."""
+
+    def __init__(self, writer: "cv2.VideoWriter | None", frames_dir: Path | None) -> None:
+        self._writer = writer
+        self._frames_dir = frames_dir
+        self._q: queue.Queue = queue.Queue(maxsize=24)
+        self._t = threading.Thread(target=self._run, daemon=True)
+        self._t.start()
+
+    def _run(self) -> None:
+        while True:
+            try:
+                item = self._q.get(timeout=60)
+            except queue.Empty:
+                return
+            if item is None:
+                return
+            frame, n = item
+            try:
+                if self._writer is not None:
+                    self._writer.write(frame)
+                if self._frames_dir is not None:
+                    cv2.imwrite(str(self._frames_dir / f"{n:04d}.jpg"), frame)
+            except Exception:  # noqa: BLE001
+                logger.warning("annotated frame %s could not be written", n)
+
+    def put(self, frame: np.ndarray, n: int) -> None:
+        self._q.put((frame, n))
+
+    def close(self) -> None:
+        self._q.put(None)
+        self._t.join()
+
+
 def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_frames: int) -> list[list]:
     """Detect on exactly the frames the main loop will sample (needed for whole-clip filtering)."""
     cap = cv2.VideoCapture(str(path))
+    reader = _PrefetchCap(cap)
     out: list[list] = []
     idx = 0
     try:
         while len(out) < max_frames:
-            ok, frame = cap.read()
+            ok, frame = reader.read()
             if not ok:
                 break
             if idx % stride != 0:
@@ -369,6 +447,7 @@ def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_fra
             out.append(det.detect(_maybe_downscale(frame)))
             idx += 1
     finally:
+        reader.close()
         cap.release()
     return out
 
@@ -485,8 +564,11 @@ def process_video_file(
         if n_static:
             logger.info("pipeline.detect static_filter removed %d fixed-object detections", n_static)
 
+    sink = _AsyncSink(writer, frames_dir) if (writer is not None or frames_dir is not None) else None
+    reader = _PrefetchCap(cap)
+
     while processed < max_frames:
-        ok, frame = cap.read()
+        ok, frame = reader.read()
         if not ok:
             break
         if use_density and pending_flow is not None and idx == pending_flow["idx"] + flow_gap:
@@ -559,10 +641,8 @@ def process_video_file(
                 "label": lab_small,
             }
             annotated = _draw_density(frame, d_map, d_total, zone_counts_f, assigner)
-            if writer is not None:
-                writer.write(annotated)
-            if frames_dir is not None:
-                cv2.imwrite(str(frames_dir / f"{processed:04d}.jpg"), annotated)
+            if sink is not None:
+                sink.put(annotated, processed)
             if best_preview is None or count >= best_preview[0]:
                 best_preview = (count, annotated.copy())
             processed += 1
@@ -649,17 +729,18 @@ def process_video_file(
             frame_count=count,
             unique_so_far=len(seen_tracks),
         )
-        if writer is not None:
-            writer.write(annotated)
-        if frames_dir is not None:
-            cv2.imwrite(str(frames_dir / f"{processed:04d}.jpg"), annotated)
+        if sink is not None:
+            sink.put(annotated, processed)
         if active and (best_preview is None or count >= best_preview[0]):
             best_preview = (count, annotated.copy())
 
         processed += 1
         idx += 1
 
+    reader.close()
     cap.release()
+    if sink is not None:
+        sink.close()
     if writer is not None:
         writer.release()
 
