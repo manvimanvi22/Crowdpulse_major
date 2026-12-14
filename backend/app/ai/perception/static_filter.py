@@ -5,6 +5,9 @@ frames at moderate confidence, sometimes above any sensible YOLO_CONF. But it ha
 it appears at the *same pixel position and size* again and again, with only mediocre
 confidence. Real people either move, or - when standing still - are detected with high confidence.
 
+Exception: if more than ``max_fixed_objects`` clusters qualify, the scene is a still crowd (seated
+people), not a few stray objects, so only clusters with mean confidence < ``weak_conf`` are dropped.
+
 Rule (all must hold for a cluster of detections to be dropped):
   * >= ``min_hits`` detections within a tiny radius and with near-identical box size
   * seen across a span of >= ``min_span`` sampled frames (not just a brief pause)
@@ -52,6 +55,8 @@ def suppress_static_detections(
     max_mean_conf: float = 0.65,
     pos_tol_ratio: float = 0.06,
     size_tol_ratio: float = 0.15,
+    max_fixed_objects: int = 4,
+    weak_conf: float = 0.30,
 ) -> tuple[list[list[Detection]], int]:
     """Return (filtered detections per frame, number of detections removed)."""
     if len(per_frame) < min_span:
@@ -89,7 +94,7 @@ def suppress_static_detections(
                 continue
             clusters[best].add(fi, di, cx, cy, w, h, float(d.confidence))
 
-    drop: set[tuple[int, int]] = set()
+    candidates: list[_Cluster] = []
     for c in clusters:
         frames = [m[0] for m in c.members]
         if len(frames) < min_hits:
@@ -98,6 +103,16 @@ def suppress_static_detections(
             continue
         if (sum(c.confs) / len(c.confs)) >= max_mean_conf:
             continue
+        candidates.append(c)
+
+    # A few fixed look-alikes (poles, signs, statues) are removed as before. When MANY still "people" appear
+    # together, they are a seated or queuing crowd (classroom, stadium seats), so keep them and only
+    # remove the very weakest detections.
+    if len(candidates) > max_fixed_objects:
+        candidates = [c for c in candidates if (sum(c.confs) / len(c.confs)) < weak_conf]
+
+    drop: set[tuple[int, int]] = set()
+    for c in candidates:
         drop.update(c.members)
 
     if not drop:
