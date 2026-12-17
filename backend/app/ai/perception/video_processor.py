@@ -9,6 +9,8 @@ import math
 import queue
 import threading
 import subprocess
+import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -17,6 +19,8 @@ import numpy as np
 
 from app.ai.perception.analytics import TrackSample, compute_zone_analytics
 from app.ai.perception.detector import PersonDetector, get_person_detector
+from app.ai.perception.identity import Obs, resolve_identities
+from app.ai.perception.reid import AppearanceEmbedder
 from app.ai.perception.static_filter import suppress_static_detections
 from app.ai.perception.density_counter import ClipDetail, get_density_counter, heatmap_overlay, resize_density
 from app.core.config import settings
@@ -392,6 +396,30 @@ class _PrefetchCap:
         self._t.join(timeout=3)
 
 
+class _Stopwatch:
+    """Adds up how many seconds each part of an analysis takes (printed once at the end)."""
+
+    def __init__(self) -> None:
+        self.t: dict[str, float] = {}
+        self.start = time.perf_counter()
+
+    @contextmanager
+    def lap(self, name: str):
+        t0 = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.t[name] = self.t.get(name, 0.0) + (time.perf_counter() - t0)
+
+    def report(self, path_name: str, frames: int) -> None:
+        total = time.perf_counter() - self.start
+        parts = " | ".join(f"{k} {v:.1f}s" for k, v in self.t.items() if v >= 0.05)
+        other = max(0.0, total - sum(self.t.values()))
+        line = f"[CrowdPulse timing] {path_name}: total {total:.1f}s, {frames} frames | {parts} | other {other:.1f}s"
+        logger.info(line)
+        print(line, flush=True)
+
+
 class _AsyncSink:
     """Writes the annotated video and evidence pictures in a background thread."""
 
@@ -427,7 +455,12 @@ class _AsyncSink:
         self._t.join()
 
 
-def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_frames: int) -> list[list]:
+@contextmanager
+def _no_lap():
+    yield
+
+
+def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_frames: int, sw: "_Stopwatch | None" = None) -> list[list]:
     """Detect on exactly the frames the main loop will sample (needed for whole-clip filtering)."""
     cap = cv2.VideoCapture(str(path))
     reader = _PrefetchCap(cap)
@@ -435,7 +468,8 @@ def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_fra
     idx = 0
     try:
         while len(out) < max_frames:
-            ok, frame = reader.read()
+            with sw.lap("reading video") if sw else _no_lap():
+                ok, frame = reader.read()
             if not ok:
                 break
             if idx % stride != 0:
@@ -444,12 +478,70 @@ def _precompute_detections(path: Path, det: PersonDetector, stride: int, max_fra
             if frame is None or not isinstance(frame, np.ndarray):
                 idx += 1
                 continue
-            out.append(det.detect(_maybe_downscale(frame)))
+            with sw.lap("person detector") if sw else _no_lap():
+                out.append(det.detect(_maybe_downscale(frame)))
             idx += 1
     finally:
         reader.close()
         cap.release()
     return out
+
+
+def _simple_numbering(id_frames: list[list[Obs]]) -> dict[tuple[int, int], int]:
+    """Fallback numbering: 1, 2, 3 in the order people first appear, one number per tracker track."""
+    first: dict[int, tuple] = {}
+    for fr in id_frames:
+        for o in fr:
+            key = (o.k, (o.bbox[0] + o.bbox[2]) / 2.0, o.bbox[1])
+            if o.tid not in first or key < first[o.tid]:
+                first[o.tid] = key
+    new = {tid: n for n, (tid, _) in enumerate(sorted(first.items(), key=lambda kv: kv[1]), start=1)}
+    return {(o.k, o.tid): new[o.tid] for fr in id_frames for o in fr}
+
+
+def _render_with_ids(path: Path, stride: int, draw_log: list, mapping: dict, sink: "_AsyncSink | None"):
+    """Second look at the clip: draw every box with its final ID. Returns the best preview picture."""
+    first_k: dict[int, int] = {}
+    for (k, _tid), pid in mapping.items():
+        if pid not in first_k or k < first_k[pid]:
+            first_k[pid] = k
+    cap2 = cv2.VideoCapture(str(path))
+    rd = _PrefetchCap(cap2)
+    best: tuple[int, np.ndarray] | None = None
+    idx = 0
+    j = 0
+    try:
+        while j < len(draw_log):
+            ok, fr = rd.read()
+            if not ok:
+                break
+            if idx % stride != 0:
+                idx += 1
+                continue
+            if fr is None or not isinstance(fr, np.ndarray):
+                idx += 1
+                continue
+            frame = _maybe_downscale(fr)
+            k, boxes, count = draw_log[j]
+            shown = [
+                Track(track_id=mapping[(k, tid)], bbox=bb, confidence=cf,
+                      centroid=((bb[0] + bb[2]) / 2.0, (bb[1] + bb[3]) / 2.0))
+                for tid, bb, cf in boxes
+            ]
+            unique_so_far = sum(1 for v in first_k.values() if v <= k)
+            annotated = _draw_detections(frame, shown, frame_count=count, unique_so_far=unique_so_far)
+            if sink is not None:
+                sink.put(annotated, k)
+            if shown and (best is None or count >= best[0]):
+                best = (count, annotated.copy())
+            j += 1
+            idx += 1
+    finally:
+        rd.close()
+        cap2.release()
+    if j < len(draw_log):
+        logger.warning("ID drawing pass stopped early (%s of %s frames)", j, len(draw_log))
+    return best
 
 
 def process_video_file(
@@ -472,7 +564,9 @@ def process_video_file(
     if path.stat().st_size <= 0:
         raise ValueError(f"Video file is empty: {path.name}")
 
-    path = ensure_opencv_readable(path)
+    sw = _Stopwatch()
+    with sw.lap("opening video"):
+        path = ensure_opencv_readable(path)
     det = detector or get_person_detector()
     tracker = CentroidTracker()
     cap = cv2.VideoCapture(str(path))
@@ -512,7 +606,8 @@ def process_video_file(
     zone_defs = zones or zones_from_venue_dict(venue_zones or [])
     assigner = ZoneAssigner(zone_defs, width, height) if zone_defs else None
     clip_detail = ClipDetail()
-    use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height, clip_detail)
+    with sw.lap("choosing counting method"):
+        use_density, dcounter = _choose_count_mode(cap, total, count_mode or settings.count_mode, width, height, clip_detail)
     # dense-mode state
     flow_gap = 1 if stride <= 1 else max(1, min(stride - 1, int(round(fps * 0.25))))
     pending_flow: dict | None = None
@@ -557,18 +652,30 @@ def process_video_file(
     use_static_filter = settings.static_filter_enabled if static_filter is None else static_filter
     pre_dets: list[list] | None = None
     if use_static_filter and not use_density:
-        pre_dets = _precompute_detections(path, det, stride, max_frames)
-        pre_dets, n_static = suppress_static_detections(
-            pre_dets, max_mean_conf=settings.static_filter_max_conf
-        )
+        pre_dets = _precompute_detections(path, det, stride, max_frames, sw)
+        with sw.lap("fixed-object filter"):
+            pre_dets, n_static = suppress_static_detections(
+                pre_dets, max_mean_conf=settings.static_filter_max_conf
+            )
         if n_static:
             logger.info("pipeline.detect static_filter removed %d fixed-object detections", n_static)
 
     sink = _AsyncSink(writer, frames_dir) if (writer is not None or frames_dir is not None) else None
     reader = _PrefetchCap(cap)
+    id_mode = (not use_density) and settings.id_resolver_enabled
+    embedder: AppearanceEmbedder | None = None
+    if id_mode:
+        try:
+            embedder = AppearanceEmbedder()
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("appearance fingerprints unavailable (%s); IDs use position only", exc)
+    id_frames: list[list[Obs]] = []  # what was seen in each processed frame, for the final numbering
+    draw_log: list[tuple[int, list, int]] = []  # boxes to draw once the final numbers are known
+    sample_box_k = 0
 
     while processed < max_frames:
-        ok, frame = reader.read()
+        with sw.lap("reading video"):
+            ok, frame = reader.read()
         if not ok:
             break
         if use_density and pending_flow is not None and idx == pending_flow["idx"] + flow_gap:
@@ -601,7 +708,8 @@ def process_video_file(
         frame = _maybe_downscale(frame)
 
         if use_density:
-            d_total, d_map = dcounter.estimate(full_frame, clip_detail)
+            with sw.lap("density model"):
+                d_total, d_map = dcounter.estimate(full_frame, clip_detail)
             fh, fw_ = frame.shape[:2]
             label_full = None
             zone_counts_f: dict[str, float] = {}
@@ -652,10 +760,26 @@ def process_video_file(
         if pre_dets is not None and processed < len(pre_dets):
             detections = pre_dets[processed]
         else:
-            detections = det.detect(frame)
+            with sw.lap("person detector"):
+                detections = det.detect(frame)
         active = tracker.update(detections)
         for t in active:
             seen_tracks.add(t.track_id)
+        if id_mode:
+            with sw.lap("person IDs"):
+                embs = None
+                if embedder is not None and active:
+                    try:
+                        embs = embedder.embed(frame, [t.bbox for t in active])
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("fingerprint step failed (%s)", exc)
+                        embedder = None
+                id_frames.append([
+                    Obs(processed, t.track_id, tuple(float(v) for v in t.bbox),
+                        (embs[i] if (embs is not None and float(np.abs(embs[i]).sum()) > 0) else None))
+                    for i, t in enumerate(active)
+                ])
+                draw_log.append((processed, [(t.track_id, [float(v) for v in t.bbox], float(t.confidence)) for t in active], len(active)))
 
         t_sec = idx / fps if fps > 0 else float(idx)
         frame_speeds: list[float] = []
@@ -714,6 +838,7 @@ def process_video_file(
         )
         counts.append(count)
         if not sample_boxes and active:
+            sample_box_k = processed
             sample_boxes = [
                 {
                     "track_id": t.track_id,
@@ -723,32 +848,56 @@ def process_video_file(
                 for t in active[:12]
             ]
 
-        annotated = _draw_detections(
-            frame,
-            active,
-            frame_count=count,
-            unique_so_far=len(seen_tracks),
-        )
-        if sink is not None:
-            sink.put(annotated, processed)
-        if active and (best_preview is None or count >= best_preview[0]):
-            best_preview = (count, annotated.copy())
+        if not id_mode:
+            annotated = _draw_detections(
+                frame,
+                active,
+                frame_count=count,
+                unique_so_far=len(seen_tracks),
+            )
+            if sink is not None:
+                sink.put(annotated, processed)
+            if active and (best_preview is None or count >= best_preview[0]):
+                best_preview = (count, annotated.copy())
 
         processed += 1
         idx += 1
 
     reader.close()
     cap.release()
-    if sink is not None:
-        sink.close()
-    if writer is not None:
-        writer.release()
+    n_final_ids = len(seen_tracks)
+    if id_mode:
+        with sw.lap("person IDs"):
+            try:
+                id_map, id_info = resolve_identities(
+                    id_frames,
+                    fps_eff=fps / float(max(1, stride)),
+                    frame_w=width,
+                    frame_h=height,
+                    max_gap_sec=settings.reid_max_gap_sec,
+                    use_appearance=embedder is not None,
+                )
+                logger.info("person IDs: %s (fingerprint=%s)", id_info, embedder.method if embedder else "none")
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("ID clean-up failed (%s); numbering by first appearance", exc)
+                id_map = _simple_numbering(id_frames)
+            n_final_ids = len(set(id_map.values()))
+            for b in sample_boxes:
+                b["track_id"] = id_map.get((sample_box_k, b["track_id"]), b["track_id"])
+        with sw.lap("drawing IDs"):
+            best_preview = _render_with_ids(path, stride, draw_log, id_map, sink)
+    with sw.lap("saving video"):
+        if sink is not None:
+            sink.close()
+        if writer is not None:
+            writer.release()
 
     # Convert raw mp4v → H.264 browser-playable file at annotated_out path
     if annotated_path and annotated_out:
         raw = Path(annotated_path)
         final = Path(annotated_out)
-        converted = transcode_browser_mp4(raw, fps=write_fps)
+        with sw.lap("converting video"):
+            converted = transcode_browser_mp4(raw, fps=write_fps)
         if converted and converted.exists():
             if converted.resolve() != final.resolve():
                 if final.exists():
@@ -771,6 +920,7 @@ def process_video_file(
         pass
 
     duration = (total / fps) if fps > 0 and total > 0 else (timeline[-1].time_sec if timeline else 0.0)
+    sw.report(path.name, processed)
 
     if processed == 0:
         logger.warning("pipeline.detect empty_frames path=%s — no readable frames", path.name)
@@ -780,7 +930,7 @@ def process_video_file(
             path.name,
             processed,
             max(counts) if counts else 0,
-            len(seen_tracks),
+            n_final_ids,
         )
 
     if use_density:
@@ -869,7 +1019,7 @@ def process_video_file(
         timeline=timeline,
         sample_boxes=sample_boxes,
         zone_summary=zone_summary,
-        unique_tracks=(max(counts) if counts else 0) if use_density else len(seen_tracks),
+        unique_tracks=(max(counts) if counts else 0) if use_density else n_final_ids,
         zone_analytics=zone_analytics,
         annotated_path=annotated_path,
         preview_path=preview_path,

@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     yolo_conf: float = 0.22
     yolo_device: str = "auto"           # auto = Nvidia GPU, else Apple GPU, else CPU; or force "cpu", "mps", "cuda:0"
     yolo_engine: str = "auto"           # auto = ONNX on CPU (faster, same counts), else PyTorch; or force "torch"
+    # person ID numbers (whole-body appearance, never faces)
+    id_resolver_enabled: bool = True    # False = old numbering straight from the tracker
+    reid_enabled: bool = True           # use a ReID model if models/reid.onnx exists, else a colour fingerprint
+    reid_model_path: str = ""           # optional path to a ReID model saved as ONNX
+    reid_max_gap_sec: float = 6.0       # how long someone can be out of view and still get their old ID back
     yolo_iou: float = 0.45
     # Tiled detection for wide / dense crowd shots: auto | on | off
     yolo_tiling: str = "auto"

@@ -76,7 +76,7 @@ def _onnx_model_for(model, name: str, imgsz: int) -> str | None:
     if target.exists() and target.stat().st_size > 0 and target.stat().st_mtime >= src.stat().st_mtime:
         return str(target)
     logger.info("Exporting %s to ONNX once (%s) ...", src.name, target.name)
-    out = model.export(format="onnx", imgsz=imgsz, dynamic=True, simplify=False, half=False, verbose=False)
+    out = model.export(format="onnx", imgsz=imgsz, dynamic=True, simplify=False, verbose=False)
     out_path = Path(str(out))
     if out_path != target:
         shutil.move(str(out_path), str(target))
