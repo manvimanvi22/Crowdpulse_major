@@ -104,7 +104,7 @@ export default function DetectionPage() {
                     const r = risk.find((x) => x.zone.code === code);
                     return (
                       <tr key={code}>
-                        <td><span className="font-medium text-ink">{code}</span> <span className="text-mist">{z.name}</span></td>
+                        <td><span className="font-medium text-ink">{code}</span> <span className="text-mist">{r?.zone.name ?? z.name}</span></td>
                         <td className="text-right font-mono">{z.latest_count}</td>
                         <td className="text-right font-mono">{z.max_count}</td>
                         <td className="text-right font-mono">{z.avg_count?.toFixed(0)}</td>

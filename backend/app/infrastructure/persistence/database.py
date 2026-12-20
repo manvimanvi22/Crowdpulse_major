@@ -40,7 +40,7 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
 async def init_db() -> None:
     """Create schema and seed canonical demo venue + control-room users if empty."""
     from app.infrastructure.persistence.models import Base
-    from app.infrastructure.persistence.seed import seed_control_room_users, seed_demo_venue_if_empty
+    from app.infrastructure.persistence.seed import rename_legacy_zone_names, seed_control_room_users, seed_demo_venue_if_empty
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -52,6 +52,10 @@ async def init_db() -> None:
             logger.info("Seeded CrowdPulse demo venue, zones, and cameras")
         else:
             logger.info("Demo venue already present — skip seed")
+
+        renamed = await rename_legacy_zone_names(session)
+        if renamed:
+            logger.info("Renamed %s demo zone(s) to Zone A-D", renamed)
 
         users_created = await seed_control_room_users(session)
         if users_created:

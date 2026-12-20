@@ -1452,10 +1452,10 @@ def build_chapter4(doc, diagrams):
         zt,
         [
             ["Zone", "Name", "Capacity", "Exits"],
-            ["A", "North Concourse", "800", "Gate-A, Gate-B"],
-            ["B", "Central Bowl", "1600", "Gate-B, Gate-C"],
-            ["C", "East Corridor", "500", "Gate-C"],
-            ["D", "South Plaza", "900", "Gate-D, Gate-E"],
+            ["A", "Zone A", "800", "Gate-A, Gate-B"],
+            ["B", "Zone B", "1600", "Gate-B, Gate-C"],
+            ["C", "Zone C", "500", "Gate-C"],
+            ["D", "Zone D", "900", "Gate-D, Gate-E"],
         ],
     )
     add_caption(doc, "Table 4.5. Aether Arena demo zones.")

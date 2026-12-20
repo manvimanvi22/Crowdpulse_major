@@ -261,7 +261,7 @@ async def generate_incident_report(
             peak_dcrs=float(body.peak_dcrs if body.peak_dcrs is not None else 91.0),
             hotspot_zones=body.hotspot_zones or ["B", "C"],
             decisions_taken=body.decisions_taken
-            or ["Opened Gate-C", "Deployed guards to Central Bowl"],
+            or ["Opened Gate-C", "Deployed guards to Zone B"],
             metrics_summary=body.metrics_summary
             or {"max_density": 4.1, "max_opposing_flow": 0.62},
             peak_zone=(body.hotspot_zones or ["B"])[0],

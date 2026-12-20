@@ -22,7 +22,7 @@ DEMO_ZONES = [
     {
         "id": _zid("A"),
         "code": "A",
-        "name": "North Concourse",
+        "name": "Zone A",
         "area_m2": 250.0,
         "capacity": 800,
         "exits": ["Gate-A", "Gate-B"],
@@ -33,7 +33,7 @@ DEMO_ZONES = [
     {
         "id": _zid("B"),
         "code": "B",
-        "name": "Central Bowl",
+        "name": "Zone B",
         "area_m2": 400.0,
         "capacity": 1600,
         "exits": ["Gate-B", "Gate-C"],
@@ -44,7 +44,7 @@ DEMO_ZONES = [
     {
         "id": _zid("C"),
         "code": "C",
-        "name": "East Corridor",
+        "name": "Zone C",
         "area_m2": 180.0,
         "capacity": 500,
         "exits": ["Gate-C"],
@@ -55,7 +55,7 @@ DEMO_ZONES = [
     {
         "id": _zid("D"),
         "code": "D",
-        "name": "South Plaza",
+        "name": "Zone D",
         "area_m2": 300.0,
         "capacity": 900,
         "exits": ["Gate-D", "Gate-E"],
@@ -187,6 +187,23 @@ async def seed_demo_venue_if_empty(session: AsyncSession) -> bool:
 
     await session.commit()
     return True
+
+
+# The first demo used place names. Zones are now named Zone A to Zone D so they suit any venue.
+# Only a zone that still has its old demo name is renamed, so names typed in Settings are kept.
+LEGACY_ZONE_NAMES = {"A": "North Concourse", "B": "Central Bowl", "C": "East Corridor", "D": "South Plaza"}
+
+
+async def rename_legacy_zone_names(session: AsyncSession) -> int:
+    rows = (await session.execute(select(ZoneModel))).scalars().all()
+    changed = 0
+    for z in rows:
+        if LEGACY_ZONE_NAMES.get(z.code) == z.name:
+            z.name = f"Zone {z.code}"
+            changed += 1
+    if changed:
+        await session.commit()
+    return changed
 
 
 async def get_demo_venue(session: AsyncSession) -> VenueModel | None:
