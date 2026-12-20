@@ -115,5 +115,9 @@ class SimulationResult(BaseModel):
     narrative: str
     zone_risks: list[dict[str, Any]] = []
     options: list[dict[str, Any]] = []
+    explanations: list[dict[str, Any]] = []
+    assumptions: list[str] = []
+    confidence: str = "low"
+    confidence_reason: str = ""
     simulation_id: Optional[str] = None
     generated_at: Optional[float] = None

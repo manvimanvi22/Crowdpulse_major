@@ -9,6 +9,8 @@ from uuid import uuid4
 from app.ai.decision.cdse import CognitiveDecisionSupportEngine
 from app.ai.forecasting.zone_forecaster import ZoneGraphForecaster, ZoneNodeState
 from app.ai.risk.dcrs import DCRSEngine
+from app.ai.simulation.flow_model import DOOR_CAPACITY, ZoneSim, gate_capacity, simulate
+from app.ai.simulation.explain import build_assumptions, build_explanations
 from app.ai.xai.attributor import ExplainableRiskAttributor
 from app.domain.entities.crowd import (
     SimulationResult,
@@ -29,11 +31,15 @@ class WhatIfSimulator:
         forecaster: ZoneGraphForecaster,
         risk_engine: DCRSEngine | None = None,
         cdse: CognitiveDecisionSupportEngine | None = None,
+        gate_widths: dict[str, float] | None = None,
     ):
         self.forecaster = forecaster
         self.risk_engine = risk_engine or DCRSEngine()
         self.cdse = cdse or CognitiveDecisionSupportEngine()
         self.xai = ExplainableRiskAttributor()
+        self.gate_widths = {k: float(v) for k, v in (gate_widths or {}).items() if v}
+        self.cap_scale = 1.0
+        self.leave_scale = 1.0
 
     def _peak_from_metrics(
         self,
@@ -85,6 +91,27 @@ class WhatIfSimulator:
             out[zone_meta[zid]["code"]] = (round(risk.dcrs, 2), risk.band.value)
         return out
 
+    def _zone_detail(self, metrics: dict[str, ZoneMetrics], horizon: int) -> dict:
+        """For every zone: the metrics, score parts, weighted contributions and DCRS (used to explain)."""
+        states = {
+            zid: ZoneNodeState(
+                zone_id=zid,
+                density=m.density,
+                mean_speed=m.mean_speed,
+                outflow=max(0.1, m.mean_speed * (1.0 - min(m.exit_pressure, 1.0))),
+                inflow=0.2 + 0.1 * m.time_prior,
+            )
+            for zid, m in metrics.items()
+        }
+        forecasts = self.forecaster.forecast(states, [horizon])
+        out = {}
+        for zid, m in metrics.items():
+            tmp = deepcopy(m)
+            tmp.forecast_surge = self.forecaster.surge_feature(tmp.density, forecasts[zid][horizon])
+            risk, feats, contribs = self.risk_engine.evaluate(tmp, horizon_minutes=horizon)
+            out[zid] = (tmp, feats, contribs, risk.dcrs)
+        return out
+
     def _response_options(
         self,
         scenario: SimulationScenario,
@@ -95,7 +122,7 @@ class WhatIfSimulator:
         """Re-run the scenario with each response applied, so every suggestion has a tested result."""
         code_to_id = {meta["code"]: zid for zid, meta in zone_meta.items()}
         src = code_to_id[worst]
-        near = [code_to_id[c] for c in zone_meta[src].get("adjacent") or [] if c in code_to_id]
+        near = [code_to_id[c] for c in zone_meta[src].get("adjacent") or [] if c in code_to_id and code_to_id[c] in base_metrics]
         dst = min(near, key=lambda z: base_metrics[z].density) if near else None
         closed = ", ".join(scenario.close_exits or [])
 
@@ -134,8 +161,16 @@ class WhatIfSimulator:
         scenario: SimulationScenario,
         base_metrics: dict[str, ZoneMetrics],
         zone_meta: dict[str, dict],
+        effects: dict[str, list[dict]] | None = None,
     ) -> dict[str, ZoneMetrics]:
+        """Apply the scenario. If ``effects`` is given, it is filled with what was done to each zone
+        (only used to explain the result; it never changes a number)."""
         metrics = {k: deepcopy(v) for k, v in base_metrics.items()}
+
+        def note(zid: str, **info) -> None:
+            if effects is not None:
+                effects.setdefault(zid, []).append(info)
+
         closed = {e.strip() for e in (scenario.close_exits or []) if e and str(e).strip()}
         code_to_id = {meta.get("code"): zid for zid, meta in zone_meta.items()}
 
@@ -153,45 +188,108 @@ class WhatIfSimulator:
                 if adj_id and adj_id not in affected_zone_ids:
                     spillover_ids.add(adj_id)
 
+        horizon = max(1, int(scenario.horizon_minutes))
+        sims = {
+            zid: ZoneSim(code=zone_meta[zid]["code"], area=float(zone_meta[zid].get("area_m2") or 1.0),
+                         people=max(0.0, m.density * float(zone_meta[zid].get("area_m2") or 1.0)),
+                         exits=list(zone_meta[zid].get("exits") or []),
+                         adjacent=[code_to_id[c] for c in (zone_meta[zid].get("adjacent") or []) if c in code_to_id and code_to_id[c] in metrics])
+            for zid, m in metrics.items()
+        }
+        ingress = {zid for zid in metrics if zone_meta[zid].get("is_ingress")}
+        vip_id = code_to_id.get((scenario.vip_zone or "").upper()) if scenario.vip_zone else None
+        capacity = {e: gate_capacity(self.gate_widths.get(e)) for meta in zone_meta.values() for e in (meta.get('exits') or [])}
+        z0, q0, _ = simulate(sims, set(), horizon, ingress=ingress, capacity=capacity,
+                             cap_scale=self.cap_scale, leave_scale=self.leave_scale)
+        z1, q1, t1 = simulate(sims, closed, horizon, rain_mm=scenario.rainfall_mm_h, vip_zone=vip_id,
+                              ingress=ingress, hold=bool(scenario.hold_ingress), capacity=capacity,
+                              cap_scale=self.cap_scale, leave_scale=self.leave_scale)
         for zid, m in metrics.items():
             meta = zone_meta[zid]
             zone_exits = list(meta.get("exits") or [])
             lost = [e for e in zone_exits if e in closed]
             remaining = [e for e in zone_exits if e not in closed]
             meta["exits_effective"] = remaining
-
+            p0, p1 = max(z0[zid].people, 1e-6), z1[zid].people
             if scenario.rainfall_mm_h > 0:
+                note(zid, kind="rain", mm=scenario.rainfall_mm_h,
+                     speed_cut_pct=100.0 * (1.0 - max(0.45, 1.0 - 0.035 * scenario.rainfall_mm_h)))
                 m.weather_factor = min(1.0, scenario.rainfall_mm_h / 20.0)
                 m.mean_speed *= max(0.45, 1.0 - 0.035 * scenario.rainfall_mm_h)
                 m.opposing_flow = min(1.0, m.opposing_flow + 0.05 * (scenario.rainfall_mm_h / 20.0))
-
-            if scenario.vip_zone and meta.get("code") == scenario.vip_zone.upper():
-                m.density *= 1.28
+            if vip_id == zid:
+                note(zid, kind="vip")
                 m.group_cohesion = min(1.0, m.group_cohesion + 0.22)
-                m.forecast_surge = min(2.0, m.forecast_surge + 0.25)
-
             if lost:
-                # Stronger pressure when a zone loses exits it actually uses
-                lost_ratio = len(lost) / max(len(zone_exits), 1)
-                m.exit_pressure = min(2.0, m.exit_pressure + 0.9 + 0.9 * lost_ratio)
-                m.mean_speed *= max(0.4, 1.0 - 0.25 * lost_ratio)
-                m.density *= 1.0 + 0.12 * lost_ratio
-                m.forecast_surge = min(2.0, m.forecast_surge + 0.35 + 0.4 * lost_ratio)
-                if not remaining:
-                    # Last exit closed — emergency-level pressure
-                    m.exit_pressure = 2.0
-                    m.emergency_flag = 1.0
-                    m.forecast_surge = min(2.0, m.forecast_surge + 0.5)
+                note(zid, kind="exit_closed", lost=lost, remaining=len(remaining), total=len(zone_exits))
             elif zid in spillover_ids:
-                m.exit_pressure = min(2.0, m.exit_pressure + 0.35)
-                m.forecast_surge = min(2.0, m.forecast_surge + 0.15)
-                m.density *= 1.06
-
+                near_codes = [zone_meta[a]["code"] for a in affected_zone_ids
+                              if meta.get("code") in (zone_meta[a].get("adjacent") or [])]
+                note(zid, kind="spillover", **{"from": sorted(near_codes)})
             if scenario.hold_ingress and meta.get("is_ingress"):
-                m.forecast_surge = max(0.0, m.forecast_surge - 0.4)
-                m.density *= 0.9
+                note(zid, kind="hold")
+            # the changes below come from the flow model, not from fixed constants
+            m.density = m.density * (p1 / p0)
+            zone_cap = sum(capacity.get(e, DOOR_CAPACITY) for e in zone_exits) or DOOR_CAPACITY
+            add = min(2.0, max(0.0, (q1[zid] - q0[zid]) / zone_cap))
+            m.exit_pressure = min(2.0, m.exit_pressure + add)
+            m.mean_speed *= max(0.4, 1.0 - 0.25 * min(1.0, add))
+            surge = 3.0 * max(0.0, (p1 - p0) / p0)
+            m.forecast_surge = min(2.0, m.forecast_surge + surge)
+            m._surge_extra = surge
+            if not remaining and t1[zid] >= 20 and t1[zid] >= 0.15 * p0:
+                m.emergency_flag = 1.0
+                m.exit_pressure = 2.0
 
         return metrics
+
+    def _scenario_scores(self, scenario, base_metrics, zone_meta) -> dict[str, float]:
+        """Zone risk (by code) for a scenario, using the current parameter scales."""
+        meta = {zid: deepcopy(m) for zid, m in zone_meta.items()}
+        metrics = self._apply_scenario(scenario, base_metrics, meta, None)
+        states = {
+            zid: ZoneNodeState(zone_id=zid, density=m.density, mean_speed=m.mean_speed,
+                               outflow=max(0.1, m.mean_speed * (1.0 - min(m.exit_pressure, 1.0))),
+                               inflow=0.2 + 0.1 * m.time_prior)
+            for zid, m in metrics.items()
+        }
+        fc = self.forecaster.forecast(states, [scenario.horizon_minutes])
+        out = {}
+        for zid, m in metrics.items():
+            fut = fc[zid][scenario.horizon_minutes]
+            m.forecast_surge = min(2.0, self.forecaster.surge_feature(m.density, fut) + getattr(m, "_surge_extra", 0.0))
+            risk, _, _ = self.risk_engine.evaluate(m, horizon_minutes=scenario.horizon_minutes)
+            out[meta[zid]["code"]] = risk.dcrs
+        return out
+
+    def live_scores(self, base_metrics, zone_meta) -> dict[str, float]:
+        """Risk of every zone right now, by zone code (used by the accuracy check)."""
+        out = {}
+        for zid, m in base_metrics.items():
+            risk, _, _ = self.risk_engine.evaluate(deepcopy(m), horizon_minutes=0)
+            out[zone_meta[zid]["code"]] = risk.dcrs
+        return out
+
+    def baseline_forecast(self, base_metrics, zone_meta, horizon: int) -> dict[str, float]:
+        """The no-change forecast per zone code."""
+        return {c: v[0] for c, v in self._zone_scores({k: deepcopy(v) for k, v in base_metrics.items()}, zone_meta, horizon).items()}
+
+    def _ranges(self, scenario, base_metrics, zone_meta, known: bool) -> dict[str, tuple[float, float]]:
+        """Likely low/high risk per zone when the assumed numbers are off by a plausible amount."""
+        cap_span, leave_span = (0.15, 0.30) if known else (0.30, 0.40)
+        saved = (self.cap_scale, self.leave_scale)
+        lo: dict[str, float] = {}
+        hi: dict[str, float] = {}
+        try:
+            for c in (1 - cap_span, 1 + cap_span):
+                for l in (1 - leave_span, 1 + leave_span):
+                    self.cap_scale, self.leave_scale = c, l
+                    for code, v in self._scenario_scores(scenario, base_metrics, zone_meta).items():
+                        lo[code] = min(lo.get(code, v), v)
+                        hi[code] = max(hi.get(code, v), v)
+        finally:
+            self.cap_scale, self.leave_scale = saved
+        return {c: (lo[c], hi[c]) for c in lo}
 
     def run(
         self,
@@ -228,7 +326,12 @@ class WhatIfSimulator:
         before = self._zone_scores(
             {k: deepcopy(v) for k, v in base_metrics.items()}, zone_meta, scenario.horizon_minutes
         )
-        metrics = self._apply_scenario(scenario, base_metrics, zone_meta)
+        effects: dict[str, list[dict]] = {}
+        metrics = self._apply_scenario(scenario, base_metrics, zone_meta, effects)
+        before_detail = self._zone_detail(
+            {k: deepcopy(v) for k, v in base_metrics.items()}, scenario.horizon_minutes
+        )
+        explain_rows: list[dict] = []
 
         states = {
             zid: ZoneNodeState(
@@ -249,12 +352,23 @@ class WhatIfSimulator:
 
         for zid, m in metrics.items():
             fut = forecasts[zid][scenario.horizon_minutes]
-            m.forecast_surge = self.forecaster.surge_feature(m.density, fut)
+            m.forecast_surge = min(2.0, self.forecaster.surge_feature(m.density, fut) + getattr(m, '_surge_extra', 0.0))
             risk, feats, contribs = self.risk_engine.evaluate(
                 m, horizon_minutes=scenario.horizon_minutes
             )
             code = zone_meta[zid]["code"]
             peak = max(peak, risk.dcrs)
+            b_m, b_feats, b_contribs, b_dcrs = before_detail[zid]
+            explain_rows.append(
+                {
+                    "code": code, "area": float(zone_meta[zid].get("area_m2") or 1.0),
+                    "effects": effects.get(zid, []),
+                    "m_before": b_m, "m_after": deepcopy(m),
+                    "feats_before": b_feats, "feats_after": feats,
+                    "contribs_before": b_contribs, "contribs_after": contribs,
+                    "dcrs_before": b_dcrs, "dcrs_after": risk.dcrs, "band_after": risk.band.value,
+                }
+            )
             zone_risks.append(
                 {
                     "zone_code": code,
@@ -265,6 +379,7 @@ class WhatIfSimulator:
                     "exit_pressure": round(m.exit_pressure, 3),
                     "forecast_density": round(float(fut), 3),
                     "exits_effective": zone_meta[zid].get("exits_effective", zone_meta[zid].get("exits", [])),
+                    "exits": list(zone_meta[zid].get("exits") or []),
                 }
             )
             if risk.dcrs >= 60:
@@ -291,6 +406,13 @@ class WhatIfSimulator:
                 )
                 best_actions.extend(bundle.actions)
 
+        all_exits = {e for m in zone_meta.values() for e in (m.get("exits") or [])}
+        known = bool(all_exits) and all(e in self.gate_widths for e in all_exits)
+        spans = self._ranges(scenario, base_metrics, zone_meta, known)
+        for zr in zone_risks:
+            lo, hi = spans.get(zr["zone_code"], (zr["dcrs"], zr["dcrs"]))
+            zr["low"] = round(min(lo, zr["dcrs"]), 1)
+            zr["high"] = round(max(hi, zr["dcrs"]), 1)
         zone_risks.sort(key=lambda r: r["dcrs"], reverse=True)
         delta = round(peak - baseline_peak, 2)
 
@@ -322,7 +444,10 @@ class WhatIfSimulator:
         if zone_risks and (peak - baseline_peak > 0.5 or peak >= 40):
             options = self._response_options(scenario, base_metrics, zone_meta, zone_risks[0]["zone_code"])
 
+        explanations = build_explanations(zones=explain_rows, horizon=scenario.horizon_minutes)
         return SimulationResult(
+            explanations=explanations,
+            assumptions=build_assumptions(scenario, known_widths=known),
             options=options,
             scenario=scenario,
             predicted_peak_dcrs=round(peak, 2),
@@ -333,4 +458,9 @@ class WhatIfSimulator:
             narrative=" ".join(parts),
             zone_risks=zone_risks,
             generated_at=time.time(),
+            confidence="medium" if known else "low",
+            confidence_reason=(
+                "Gate widths are entered for every exit." if known
+                else "Gate widths have not been entered for every exit, so a default width is assumed."
+            ),
         )

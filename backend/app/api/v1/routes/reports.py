@@ -10,9 +10,10 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.reporting.incident_report import GenAIIncidentReporter, IncidentContext
+from app.ai.reporting.incident_report import GenAIIncidentReporter, IncidentContext, IncidentReportOutput
+from app.ai.reporting.run_facts import facts_from_runs, facts_to_markdown
 from app.infrastructure.persistence.database import get_db
-from app.infrastructure.persistence.models import IncidentReportModel
+from app.infrastructure.persistence.models import DetectionRunModel, IncidentReportModel, VideoAssetModel
 from app.infrastructure.persistence.twin_store import twin_store
 
 router = APIRouter()
@@ -166,14 +167,88 @@ def _build_live_context(body: ReportRequest) -> IncidentContext:
     )
 
 
+async def _live_report_facts(db: AsyncSession, venue_name: str) -> dict:
+    """Report facts from the saved analysis runs, the live twin's alerts and recorded decisions."""
+    from sqlalchemy import select
+
+    rows = (
+        await db.execute(
+            select(DetectionRunModel, VideoAssetModel.original_filename)
+            .join(VideoAssetModel, VideoAssetModel.id == DetectionRunModel.video_id)
+            .where(DetectionRunModel.status == "completed")
+            .order_by(DetectionRunModel.created_at.desc())
+            .limit(60)
+        )
+    ).all()
+    runs = []
+    for run, name in rows:
+        created = run.created_at
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        runs.append({"name": name, "created_at": created.timestamp(), "summary": run.summary or {}, "timeline": run.timeline or []})
+    from sqlalchemy import select as _select
+    from app.infrastructure.persistence.models import BatchVideoItemModel
+
+    items = (
+        await db.execute(
+            _select(BatchVideoItemModel).where(BatchVideoItemModel.status == "completed")
+            .order_by(BatchVideoItemModel.completed_at.desc()).limit(60)
+        )
+    ).scalars().all()
+    live_by_code = {}
+    for zid, meta in twin_store.zone_meta_by_id().items():
+        tm = twin_store.metrics.get(zid)
+        if tm is not None and meta.get("code"):
+            live_by_code[meta["code"]] = {"mean_speed": tm.mean_speed, "opposing_flow": tm.opposing_flow}
+    batch = []
+    for it in items:
+        when = it.completed_at or it.created_at
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        m = live_by_code.get(it.zone_code, {})
+        batch.append({"name": it.original_filename, "created_at": when.timestamp(), "zone": it.zone_code,
+                      "count": it.count, "density": it.density, "processed_frames": it.processed_frames,
+                      "mean_speed": m.get("mean_speed"), "opposing_flow": m.get("opposing_flow")})
+    twin_risk = {}
+    for card in twin_store.latest_risks.values():
+        code = (card.get("zone") or {}).get("code")
+        if code:
+            twin_risk[code] = {"dcrs": (card.get("risk") or {}).get("dcrs")}
+    alerts = list(twin_store.alerts or [])
+    decisions: list[str] = []
+    for alert in alerts[:20]:
+        for act in alert.get("actions") or []:
+            st = (act.get("status") or "pending").lower()
+            if st in ("accepted", "dismissed", "executed"):
+                who = act.get("acked_by_name") or act.get("acked_by") or "operator"
+                decisions.append(f"Zone {alert.get('zone_code')}: {act.get('title') or act.get('action_type')} [{st}] by {who}")
+    codes = sorted({m.get("code") for m in twin_store.zone_meta_by_id().values() if m.get("code")})
+    return facts_from_runs(runs, venue_name=venue_name, all_zone_codes=codes, alerts=alerts, decisions=decisions,
+                           batch_items=batch, twin_risk=twin_risk)
+
+
 @router.post("/incident")
 async def generate_incident_report(
     body: ReportRequest | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     body = body or ReportRequest()
+    facts = None
     if body.use_live_twin:
-        ctx = _build_live_context(body)
+        venue_name = body.venue_name or twin_store.venue.get("name") or "Aether Arena"
+        facts = await _live_report_facts(db, venue_name)
+        peak = facts["peak"]
+        ctx = IncidentContext(
+            event_name=body.event_name or f"{venue_name} — After-Action Report",
+            venue_name=venue_name,
+            timeline=[],
+            peak_dcrs=float(peak["risk"] or 0.0),
+            hotspot_zones=facts["hotspots"],
+            decisions_taken=[],
+            metrics_summary={},
+            peak_zone=peak["zone"],
+            peak_band=peak["band"],
+        )
     else:
         ctx = IncidentContext(
             event_name=body.event_name or "Championship Final 2026",
@@ -193,8 +268,11 @@ async def generate_incident_report(
             peak_band="orange",
         )
 
-    reporter = GenAIIncidentReporter()
-    out = await reporter.generate(ctx)
+    if facts is not None:
+        # live reports are written only from measured facts, so no AI text can add made-up details
+        out = IncidentReportOutput(markdown=facts_to_markdown(facts), source="analysis")
+    else:
+        out = await GenAIIncidentReporter().generate(ctx)
 
     report_id = uuid4()
     persisted = False
@@ -219,6 +297,7 @@ async def generate_incident_report(
         "format": "markdown",
         "source": out.source,
         "persisted": persisted,
+        "facts": facts,
         "generated_at": time.time(),
         "context": {
             "event_name": ctx.event_name,

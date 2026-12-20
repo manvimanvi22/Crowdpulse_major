@@ -224,10 +224,31 @@ export type WhatIfZoneRisk = {
   exit_pressure?: number;
   forecast_density?: number;
   exits_effective?: string[];
+  exits?: string[];
+  low?: number;
+  high?: number;
+};
+
+export type WhatIfExplanation = {
+  zone_code: string;
+  before: number;
+  after: number;
+  band: string;
+  headline: string;
+  causes: string[];
+  summary: string;
+  drivers: { label: string; detail: string; share: number; feature: string }[];
+  people: number;
+  density: number;
 };
 
 export type WhatIfResult = {
   narrative: string;
+  explanations?: WhatIfExplanation[];
+  scenario?: { name?: string; horizon_minutes?: number; close_exits?: string[] };
+  confidence?: "low" | "medium" | "high";
+  confidence_reason?: string;
+  assumptions?: string[];
   predicted_peak_dcrs: number;
   baseline_peak_dcrs?: number;
   dcrs_delta?: number;
@@ -253,11 +274,63 @@ export async function runWhatIf(body: {
   });
 }
 
+export type GateWidths = { default_width_m: number; exits: { name: string; width_m: number | null }[] };
+
+export async function getGateWidths(): Promise<GateWidths> {
+  return request<GateWidths>("/api/v1/simulation/gate-widths");
+}
+
+export async function saveGateWidths(widths: Record<string, number>): Promise<{ saved: Record<string, number> }> {
+  return request<{ saved: Record<string, number> }>("/api/v1/simulation/gate-widths", {
+    method: "PUT",
+    body: JSON.stringify({ widths }),
+  });
+}
+
+export type ForecastAccuracy = {
+  matched: number;
+  predictions_waiting: number;
+  mean_error: number | null;
+  within_10: number | null;
+};
+
+export async function getForecastAccuracy(): Promise<ForecastAccuracy> {
+  return request<ForecastAccuracy>("/api/v1/simulation/accuracy");
+}
+
+export type ReportFacts = {
+  venue: string;
+  generated_at: number;
+  headline: string;
+  summary: string;
+  peak: { risk: number | null; zone: string | null; band: string | null; band_word: string | null };
+  totals: { clips: number; most_people: number; unique_people: number | null; events: number };
+  clips: {
+    name: string;
+    zones: string[];
+    duration_sec: number | null;
+    frames: number;
+    max_count: number;
+    unique_tracks: number | null;
+    busiest_time: string | null;
+    peak_risk: number | null;
+    peak_zone: string | null;
+    peak_band: string | null;
+  }[];
+  zones: { zone: string; dcrs: number; band: string; density: number | null; mean_speed: number | null; opposing_flow: number | null; clip: string }[];
+  zones_not_analysed: string[];
+  hotspots: string[];
+  chart: { clip: string; points: { t: number; count: number }[]; busiest: { count: number; time: string; t: number }; length: string } | null;
+  events: { time: string; text: string }[];
+  guidance: string[];
+};
+
 export type IncidentReportResult = {
   id?: string | null;
   markdown: string;
   format?: string;
-  source?: "ollama" | "template" | string;
+  source?: "ollama" | "template" | "analysis" | string;
+  facts?: ReportFacts | null;
   persisted?: boolean;
   generated_at?: number;
   context?: {

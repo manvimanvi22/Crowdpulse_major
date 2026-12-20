@@ -5,6 +5,7 @@ import { ApiError, generateReport, IncidentReportResult } from "@/services/api";
 import { Empty, Section } from "@/components/console/ui";
 import { Icon } from "@/components/console/icons";
 import { MarkdownView } from "@/components/reports/MarkdownView";
+import { ReportView } from "@/components/reports/ReportView";
 
 type Props = {
   venueName?: string;
@@ -46,7 +47,6 @@ export function ReportPanel({ venueName }: Props) {
   };
 
   const md = report?.markdown || "";
-  const ctx = report?.context;
 
   return (
     <Section
@@ -66,20 +66,9 @@ export function ReportPanel({ venueName }: Props) {
     >
       {error && <p className="notice notice-error mb-4" role="alert">{error}</p>}
 
-      {report && (
-        <div className="mb-5 flex flex-wrap gap-2">
-          <span className="chip">Source: {report.source || "template"}</span>
-          {typeof ctx?.peak_dcrs === "number" && (
-            <span className="chip">
-              Peak score {ctx.peak_dcrs.toFixed(1)}
-              {ctx.peak_zone ? ` in zone ${ctx.peak_zone}` : ""}
-            </span>
-          )}
-          {report.persisted && <span className="chip !text-signal-green">Saved</span>}
-        </div>
-      )}
-
-      {md ? (
+      {report?.facts ? (
+        <ReportView facts={report.facts} />
+      ) : md ? (
         <MarkdownView source={md} />
       ) : (
         <Empty title="No report yet">
