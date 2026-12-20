@@ -32,6 +32,8 @@ class WhatIfSimulator:
         risk_engine: DCRSEngine | None = None,
         cdse: CognitiveDecisionSupportEngine | None = None,
         gate_widths: dict[str, float] | None = None,
+        trends: dict[str, float] | None = None,
+        learning: dict | None = None,
     ):
         self.forecaster = forecaster
         self.risk_engine = risk_engine or DCRSEngine()
@@ -40,6 +42,8 @@ class WhatIfSimulator:
         self.gate_widths = {k: float(v) for k, v in (gate_widths or {}).items() if v}
         self.cap_scale = 1.0
         self.leave_scale = 1.0
+        self.trends = {k: float(v) for k, v in (trends or {}).items() if v}  # learned change per minute, by zone code
+        self.learning = learning or {}
 
     def _peak_from_metrics(
         self,
@@ -199,11 +203,12 @@ class WhatIfSimulator:
         ingress = {zid for zid in metrics if zone_meta[zid].get("is_ingress")}
         vip_id = code_to_id.get((scenario.vip_zone or "").upper()) if scenario.vip_zone else None
         capacity = {e: gate_capacity(self.gate_widths.get(e)) for meta in zone_meta.values() for e in (meta.get('exits') or [])}
+        trend = {zid: self.trends[meta['code']] for zid, meta in zone_meta.items() if meta.get('code') in self.trends}
         z0, q0, _ = simulate(sims, set(), horizon, ingress=ingress, capacity=capacity,
                              cap_scale=self.cap_scale, leave_scale=self.leave_scale)
         z1, q1, t1 = simulate(sims, closed, horizon, rain_mm=scenario.rainfall_mm_h, vip_zone=vip_id,
                               ingress=ingress, hold=bool(scenario.hold_ingress), capacity=capacity,
-                              cap_scale=self.cap_scale, leave_scale=self.leave_scale)
+                              cap_scale=self.cap_scale, leave_scale=self.leave_scale, trend=trend)
         for zid, m in metrics.items():
             meta = zone_meta[zid]
             zone_exits = list(meta.get("exits") or [])
@@ -243,8 +248,8 @@ class WhatIfSimulator:
 
         return metrics
 
-    def _scenario_scores(self, scenario, base_metrics, zone_meta) -> dict[str, float]:
-        """Zone risk (by code) for a scenario, using the current parameter scales."""
+    def _scenario_detail(self, scenario, base_metrics, zone_meta) -> dict[str, tuple[float, float, float]]:
+        """(risk, people, people per m2) of every zone, by code, for a scenario."""
         meta = {zid: deepcopy(m) for zid, m in zone_meta.items()}
         metrics = self._apply_scenario(scenario, base_metrics, meta, None)
         states = {
@@ -259,8 +264,38 @@ class WhatIfSimulator:
             fut = fc[zid][scenario.horizon_minutes]
             m.forecast_surge = min(2.0, self.forecaster.surge_feature(m.density, fut) + getattr(m, "_surge_extra", 0.0))
             risk, _, _ = self.risk_engine.evaluate(m, horizon_minutes=scenario.horizon_minutes)
-            out[meta[zid]["code"]] = risk.dcrs
+            area = float(meta[zid].get("area_m2") or 1.0)
+            out[meta[zid]["code"]] = (risk.dcrs, m.density * area, m.density)
         return out
+
+    def _scenario_scores(self, scenario, base_metrics, zone_meta) -> dict[str, float]:
+        """Zone risk (by code) for a scenario, using the current parameter scales."""
+        return {c: v[0] for c, v in self._scenario_detail(scenario, base_metrics, zone_meta).items()}
+
+    def minute_by_minute(self, scenario, base_metrics, zone_meta) -> dict[str, list[dict]]:
+        """People, density and risk of every zone for each minute from now up to the horizon."""
+        horizon = max(1, int(scenario.horizon_minutes))
+        step = max(1, -(-horizon // 15))
+        minutes = sorted({0, *range(step, horizon + 1, step), horizon})
+        now = self.live_scores(base_metrics, zone_meta)
+        out: dict[str, list[dict]] = {}
+        for zid, m in base_metrics.items():
+            code = zone_meta[zid]["code"]
+            area = float(zone_meta[zid].get("area_m2") or 1.0)
+            out.setdefault(code, []).append({"minute": 0, "people": round(m.density * area), "density": round(m.density, 2),
+                                             "score": round(now.get(code, 0.0), 1), "band": self._band(now.get(code, 0.0))})
+        for mi in minutes:
+            if mi == 0:
+                continue
+            detail = self._scenario_detail(scenario.model_copy(update={"horizon_minutes": mi}), base_metrics, zone_meta)
+            for code, (score, people, dens) in detail.items():
+                out[code].append({"minute": mi, "people": round(people), "density": round(dens, 2),
+                                  "score": round(score, 1), "band": self._band(score)})
+        return out
+
+    @staticmethod
+    def _band(score: float) -> str:
+        return "red" if score >= 80 else "orange" if score >= 60 else "yellow" if score >= 40 else "green"
 
     def live_scores(self, base_metrics, zone_meta) -> dict[str, float]:
         """Risk of every zone right now, by zone code (used by the accuracy check)."""
@@ -445,9 +480,14 @@ class WhatIfSimulator:
             options = self._response_options(scenario, base_metrics, zone_meta, zone_risks[0]["zone_code"])
 
         explanations = build_explanations(zones=explain_rows, horizon=scenario.horizon_minutes)
+        for zr in zone_risks:
+            zr["trend_pct"] = round(100.0 * self.trends.get(zr["zone_code"], 0.0), 1)
+        timeline = self.minute_by_minute(scenario, base_metrics, zone_meta)
         return SimulationResult(
             explanations=explanations,
-            assumptions=build_assumptions(scenario, known_widths=known),
+            timeline=timeline,
+            learning=self.learning,
+            assumptions=build_assumptions(scenario, known_widths=known, learning=self.learning),
             options=options,
             scenario=scenario,
             predicted_peak_dcrs=round(peak, 2),

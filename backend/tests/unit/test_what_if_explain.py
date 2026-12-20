@@ -74,10 +74,10 @@ def test_shares_are_sensible_and_nothing_is_said_when_nothing_changes():
         assert 0.0 < sum(d["share"] for d in e["drivers"]) <= 1.01
 
 
-def test_assumptions_say_it_is_not_a_trained_model():
+def test_assumptions_say_the_trend_is_not_learned_without_clips():
     r = _run(close_exits=["Gate-C"], rainfall_mm_h=5)
     text = " ".join(r.assumptions)
-    assert "not a trained model" in text and "closed exit" in text and "Rain" in text
+    assert "not learned yet" in text and "closed exit" in text and "Rain" in text
 
 
 def _after(r):
@@ -118,3 +118,4 @@ def test_no_scenario_changes_nothing():
     r = _run()
     assert r.dcrs_delta == 0
     assert all(z["dcrs"] == z["before"] for z in r.zone_risks)
+

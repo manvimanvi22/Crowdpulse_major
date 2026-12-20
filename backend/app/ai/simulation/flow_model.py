@@ -17,6 +17,7 @@ LEAVE_RATE = 0.03            # share of a zone that heads for the exits each min
 WALK_RATE = 0.10             # share of stuck people who can walk to a neighbour each minute
 ARRIVAL_RATE = 0.02          # share of an entry zone's crowd that arrives each minute
 SAFE_DENSITY = 4.0           # people/m2 neighbours accept before they refuse more
+TREND_FADE = 0.8             # a learned trend fades by this factor each minute (momentum does not last)
 
 
 def gate_capacity(width_m: float | None) -> float:
@@ -53,8 +54,12 @@ def simulate(
     capacity: dict[str, float] | None = None,
     cap_scale: float = 1.0,
     leave_scale: float = 1.0,
+    trend: dict[str, float] | None = None,
+    history: list | None = None,
 ):
-    """Run the flow for ``minutes``. ``capacity`` maps exit name to people/min (default gate if missing)."""
+    """Run the flow for ``minutes``. ``capacity`` maps exit name to people/min (default gate if missing).
+    ``trend`` maps a zone to the learned change per minute (e.g. 0.03 = 3% more people arriving, fading each
+    minute). ``history`` (a list) receives the people in every zone after each minute."""
     capacity = capacity or {}
     speed = max(0.45, 1.0 - 0.035 * rain_mm)  # rain slows walking, so doors move fewer people
     z = {k: ZoneSim(v.code, v.area, v.people, list(v.exits), list(v.adjacent), v.queue) for k, v in zones.items()}
@@ -63,8 +68,12 @@ def simulate(
     ingress = ingress or set()
     peak_q = {k: 0.0 for k in z}
     trapped = {k: 0.0 for k in z}
-    for _ in range(max(1, int(minutes))):
+    trend = trend or {}
+    for step in range(max(1, int(minutes))):
         move = {k: 0.0 for k in z}
+        for k, g in trend.items():
+            if k in z and g:
+                z[k].people = max(0.0, z[k].people * (1.0 + g * (TREND_FADE ** step)))
         if not hold:
             for k in ingress:
                 if k in z:
@@ -94,4 +103,6 @@ def simulate(
             peak_q[k] = max(peak_q[k], s.queue)
         for k, v in move.items():
             z[k].people += v
+        if history is not None:
+            history.append({k: v.people for k, v in z.items()})
     return z, peak_q, trapped

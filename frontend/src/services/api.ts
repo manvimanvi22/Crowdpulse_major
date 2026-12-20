@@ -227,6 +227,7 @@ export type WhatIfZoneRisk = {
   exits?: string[];
   low?: number;
   high?: number;
+  trend_pct?: number;
 };
 
 export type WhatIfExplanation = {
@@ -242,8 +243,12 @@ export type WhatIfExplanation = {
   density: number;
 };
 
+export type TimelinePoint = { minute: number; people: number; density: number; score: number; band: string };
+
 export type WhatIfResult = {
   narrative: string;
+  timeline?: Record<string, TimelinePoint[]>;
+  learning?: { active?: boolean; clips?: number; samples?: number; error_model?: number | null; error_baseline?: number | null; reason?: string };
   explanations?: WhatIfExplanation[];
   scenario?: { name?: string; horizon_minutes?: number; close_exits?: string[] };
   confidence?: "low" | "medium" | "high";

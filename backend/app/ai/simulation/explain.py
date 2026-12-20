@@ -191,9 +191,24 @@ def build_explanations(
     return out
 
 
-def build_assumptions(scenario, known_widths: bool = False) -> list[str]:
+def build_assumptions(scenario, known_widths: bool = False, learning: dict | None = None) -> list[str]:
+    learning = learning or {}
+    if learning.get("active"):
+        first = (
+            f"The crowd flow is an estimate from the latest camera readings. The people trend comes from a small model "
+            f"learned from {learning.get('clips')} analysed clips: on clips it had not seen, its average error was "
+            f"{learning.get('error_model')} against {learning.get('error_baseline')} for assuming no change. "
+            "It has not been checked against real venue footage or real events."
+        )
+    else:
+        first = (
+            "This is a crowd-flow estimate from the latest camera readings. The people trend is not learned yet"
+            + (f" ({learning.get('reason')})" if learning.get("reason") else "")
+            + ", and nothing has been checked against real events."
+        )
     notes = [
-        "This is a crowd-flow estimate from the latest camera readings. It is not a trained model, and it has not been checked against real events.",
+        first,
+        "One stretch of a clip is treated as one minute of the venue. This is an assumption, and the trend fades by about 20% each minute.",
         "Every person is counted: in each minute they leave through an open exit, wait in a queue, or walk to a neighbouring zone.",
         "Exit capacity comes from gate width (about 1.3 people per second per metre) and walking speed follows a published speed-density curve. 3% of a zone heads for the exits every minute, which is an assumption.",
         (

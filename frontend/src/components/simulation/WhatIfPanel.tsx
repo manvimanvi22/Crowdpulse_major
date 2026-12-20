@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   ForecastAccuracy,
@@ -12,10 +12,11 @@ import {
   WhatIfResult,
 } from "@/services/api";
 import { BAND_BG, BandBadge, Empty, Section } from "@/components/console/ui";
+import styles from "./whatif.module.css";
 
 const EXIT_OPTIONS = ["", "Gate-A", "Gate-B", "Gate-C", "Gate-D", "Gate-E"];
 const ZONE_OPTIONS = ["", "A", "B", "C", "D"];
-const HORIZONS = [5, 10, 30];
+const HORIZON = 10;
 const CONF_TEXT: Record<string, string> = { low: "Low confidence", medium: "Medium confidence", high: "High confidence" };
 const BAND_VAR: Record<string, string> = { green: "--c-green", yellow: "--c-yellow", orange: "--c-orange", red: "--c-red" };
 const BAND_WORD: Record<string, string> = { green: "Low", yellow: "Elevated", orange: "High", red: "Critical" };
@@ -44,11 +45,11 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
   const [rain, setRain] = useState(0);
   const [vip, setVip] = useState("");
   const [holdIngress, setHoldIngress] = useState(false);
-  const [horizon, setHorizon] = useState(10);
   const [result, setResult] = useState<WhatIfResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"now" | "after">("after");
+  const [minute, setMinute] = useState(0);
+  const [playing, setPlaying] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [gates, setGates] = useState<GateWidths | null>(null);
   const [widthDraft, setWidthDraft] = useState<Record<string, string>>({});
@@ -82,8 +83,8 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
     }
   };
 
-  const onRun = async (preset?: "gate-c" | "rain" | "vip", hOverride?: number) => {
-    const useHorizon = hOverride ?? horizon;
+  const onRun = async (preset?: "gate-c" | "rain" | "vip") => {
+    const useHorizon = HORIZON;
     let nextExit = closeExit;
     let nextRain = rain;
     let nextVip = vip;
@@ -134,7 +135,8 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
         horizon_minutes: useHorizon,
       });
       setResult(data);
-      setView("after");
+      setMinute(0);
+      setPlaying(false);
     } catch (e) {
       setResult(null);
       setError(e instanceof ApiError ? e.message : "Simulation API unavailable");
@@ -142,6 +144,23 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
       setLoading(false);
     }
   };
+
+  const last = result?.timeline ? Math.max(0, ...Object.values(result.timeline).map((rows) => rows[rows.length - 1]?.minute ?? 0)) : HORIZON;
+  const playRef = useRef(last);
+  playRef.current = last;
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => {
+      setMinute((m) => {
+        if (m >= playRef.current) {
+          setPlaying(false);
+          return m;
+        }
+        return m + 1;
+      });
+    }, 800);
+    return () => clearInterval(id);
+  }, [playing]);
 
   const delta = result?.dcrs_delta;
   const rising = typeof delta === "number" && delta > 0.05;
@@ -168,22 +187,10 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
             </select>
           </label>
 
-          <div className="grid grid-cols-2 gap-3">
-            <label className="block">
-              <span className="field-label">Rainfall (mm/h)</span>
-              <input type="number" min={0} max={80} className="field" value={rain} onChange={(e) => setRain(Number(e.target.value))} />
-            </label>
-            <label className="block">
-              <span className="field-label">Look ahead</span>
-              <select className="field" value={horizon} onChange={(e) => setHorizon(Number(e.target.value))}>
-                {HORIZONS.map((h) => (
-                  <option key={h} value={h}>
-                    {h} minutes
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <label className="block">
+            <span className="field-label">Rainfall (mm/h)</span>
+            <input type="number" min={0} max={80} className="field" value={rain} onChange={(e) => setRain(Number(e.target.value))} />
+          </label>
 
           <label className="block">
             <span className="field-label">VIP movement</span>
@@ -202,7 +209,7 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
           </label>
 
           <button type="button" onClick={() => onRun()} disabled={loading} className="btn-primary w-full">
-            {loading ? "Simulating…" : `Predict next ${horizon} minutes`}
+            {loading ? "Simulating…" : `Predict next ${HORIZON} minutes`}
           </button>
         </div>
         {error && <p className="notice notice-error mt-4" role="alert">{error}</p>}
@@ -241,162 +248,160 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
           </Empty>
         ) : (
           <div className="space-y-6">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="font-display text-xl font-semibold text-ink">{result.scenario?.name || "Scenario"}</div>
-                <div className="mt-0.5 text-xs text-mist">
-                  If nothing changes: {(result.baseline_peak_dcrs ?? 0).toFixed(1)} · With your scenario: {result.predicted_peak_dcrs?.toFixed(1)} ·{" "}
-                  <span className={rising ? "font-semibold text-signal-orange" : "font-semibold text-signal-green"}>
-                    {typeof delta === "number" ? `${delta > 0 ? "+" : ""}${delta.toFixed(1)}` : "—"}
-                  </span>
-                </div>
-              </div>
-              <div className="inline-flex rounded-full bg-soft p-1" role="group" aria-label="Look ahead">
-                <button
-                  type="button"
-                  onClick={() => setView("now")}
-                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${view === "now" ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-mist hover:text-ink"}`}
-                >
-                  Now
-                </button>
-                {HORIZONS.map((h) => (
-                  <button
-                    key={h}
-                    type="button"
-                    disabled={loading}
-                    onClick={() => {
-                      setHorizon(h);
-                      if ((result.scenario?.horizon_minutes ?? horizon) === h) setView("after");
-                      else onRun(undefined, h);
-                    }}
-                    className={`rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${
-                      view === "after" && (result.scenario?.horizon_minutes ?? horizon) === h ? "bg-white text-ink shadow-sm ring-1 ring-line" : "text-mist hover:text-ink"
-                    }`}
-                  >
-                    {h} min
-                  </button>
-                ))}
+            <div>
+              <div className="font-display text-xl font-semibold text-ink">{result.scenario?.name || "Scenario"}</div>
+              <div className="mt-0.5 text-xs text-mist">
+                {(() => {
+                  const top = (result.zone_risks || [])[0];
+                  if (!top) return `Highest score in ${HORIZON} minutes: ${result.predicted_peak_dcrs?.toFixed(0)}`;
+                  const b = top.band || bandOf(top.dcrs);
+                  if (b === "green") return `All zones stay Low. Highest score in ${HORIZON} minutes: ${top.dcrs.toFixed(0)} (Zone ${top.zone_code})`;
+                  const was = bandOf(top.before ?? top.dcrs);
+                  return `Zone ${top.zone_code} ${was === b ? "stays" : "reaches"} ${BAND_WORD[b]} (score ${top.dcrs.toFixed(0)}) in ${HORIZON} minutes`;
+                })()}
+                {typeof delta === "number" && Math.abs(delta) >= 0.5 && (
+                  <>
+                    {" "}(<span className={rising ? "font-semibold text-signal-orange" : "font-semibold text-signal-green"}>{delta > 0 ? "+" : ""}{delta.toFixed(0)}</span> compared with no change)
+                  </>
+                )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span
-                className={`rounded-full border px-2.5 py-1 font-semibold ${
-                  result.confidence === "high" ? "border-signal-green/50 bg-signal-green/10 text-signal-green" : result.confidence === "medium" ? "border-signal-yellow/50 bg-signal-yellow/10 text-signal-yellow" : "border-signal-orange/50 bg-signal-orange/10 text-signal-orange"
-                }`}
-                title={result.confidence_reason}
-              >
-                {CONF_TEXT[result.confidence || "low"]}
-              </span>
-              <span className="text-mist">{result.confidence_reason}</span>
-              <span className="text-mist">
-                {accuracy && accuracy.matched > 0
-                  ? `· Forecast check: ${accuracy.matched} comparisons, average error ${accuracy.mean_error} points`
-                  : "· Forecast check: not enough comparisons with real readings yet"}
-              </span>
-            </div>
-
-            <p className="text-sm leading-relaxed text-mist">{result.narrative}</p>
-
-            {(result.zone_risks || []).length > 0 && (() => {
-              const zones = [...(result.zone_risks || [])].sort((x, y) => x.zone_code.localeCompare(y.zone_code)).slice(0, 8);
-              const top = [...zones].sort((x, y) => y.dcrs - x.dcrs)[0];
-              const sel = zones.find((z) => z.zone_code === selected) || top;
-              const closed = new Set(result.scenario?.close_exits || []);
-              const expl = (result.explanations || []).find((e) => e.zone_code === sel.zone_code);
-              const now = view === "now";
-              const score = (z: (typeof zones)[number]) => (now ? (z.before ?? z.dcrs) : z.dcrs);
-              const band = (z: (typeof zones)[number]) => (now ? bandOf(score(z)) : z.band || bandOf(z.dcrs));
+            {result.timeline && Object.keys(result.timeline).length > 0 && (() => {
+              const tl = result.timeline;
+              const codes = Object.keys(tl).sort();
+              const at = (c: string, m: number) => tl[c].find((p) => p.minute === m) || tl[c].reduce((best, p) => (Math.abs(p.minute - m) < Math.abs(best.minute - m) ? p : best), tl[c][0]);
+              const zoneFor = (c: string) => (result.zone_risks || []).find((z) => z.zone_code === c);
+              const top = [...codes].sort((x, y) => at(y, minute).score - at(x, minute).score)[0];
+              const sel = selected && tl[selected] ? selected : top;
+              const here = at(sel, minute);
+              const start = at(sel, 0);
+              const expl = (result.explanations || []).find((e) => e.zone_code === sel);
+              const zr = zoneFor(sel);
+              const warnings = codes.flatMap((c) => {
+                const rows = tl[c];
+                const nowB = rows[0].score;
+                const find = (th: number) => rows.find((p) => p.score >= th)?.minute;
+                if (nowB < 60) {
+                  const m = find(60);
+                  if (m !== undefined && m > 0) return [{ c, text: `Zone ${c} reaches High in about ${m} min`, v: "--c-orange" }];
+                }
+                if (nowB < 40) {
+                  const m = find(40);
+                  if (m !== undefined && m > 0) return [{ c, text: `Zone ${c} becomes Elevated in about ${m} min`, v: "--c-yellow" }];
+                }
+                return [];
+              });
+              const whyParts: string[] = [];
+              if (expl) {
+                whyParts.push(...expl.causes);
+                if (expl.summary) whyParts.push(expl.summary);
+              }
+              const tp = zr?.trend_pct ?? 0;
+              if (Math.abs(tp) >= 0.5) {
+                whyParts.push(`Recent counts here are ${tp > 0 ? "rising" : "falling"} by about ${Math.abs(tp).toFixed(0)}% a minute, so the model expects ${tp > 0 ? "more" : "fewer"} people.`);
+              }
+              if (!whyParts.length) whyParts.push(here.band === "green" ? "Nothing is pushing this zone up. People leave about as fast as they arrive." : "The crowd and the exits together set this score.");
+              const means = here.band === "green" ? "Normal movement. Nothing to act on." : here.band === "yellow" ? "The crowd is getting dense. Keep an eye on the gates." : here.band === "orange" ? "Moving around will be hard and queues will build at the gates." : "People may be unable to move or leave. This needs action now.";
+              const change = here.people - start.people;
+              const gate = (zr?.exits || zr?.exits_effective || []).join(", ");
               return (
-                <div>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {zones.map((z) => {
-                      const b = band(z);
-                      const v = BAND_VAR[b] || "--c-green";
-                      const isSel = z.zone_code === sel.zone_code;
-                      const lo = Math.max(0, Math.min(100, z.low ?? z.dcrs));
-                      const hi = Math.max(lo, Math.min(100, z.high ?? z.dcrs));
+                <div className="space-y-4">
+                  <div className="flex items-center gap-3 rounded-2xl bg-soft px-3.5 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!playing && minute >= last) setMinute(0);
+                        setPlaying((p) => !p);
+                      }}
+                      aria-label={playing ? "Pause" : "Play the next 10 minutes"}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[rgb(var(--c-accent))] text-white"
+                    >
+                      {playing ? "❚❚" : "▶"}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={last}
+                      step={1}
+                      value={minute}
+                      onChange={(e) => {
+                        setPlaying(false);
+                        setMinute(Number(e.target.value));
+                      }}
+                      aria-label="Minutes from now"
+                      className="min-w-0 flex-1 accent-[rgb(var(--c-accent))]"
+                    />
+                    <div className="w-24 text-right text-xs text-mist">
+                      <span className="text-sm font-semibold text-ink">{minute === 0 ? "Now" : `+${minute} min`}</span>
+                      <br />
+                      of next {last} min
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {warnings.length ? (
+                      warnings.map((w) => (
+                        <span key={w.c} className="rounded-full border px-3 py-1 text-xs text-ink" style={{ borderColor: `rgb(var(${w.v}))`, background: `rgb(var(${w.v}) / 0.1)` }}>
+                          {w.text}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="rounded-full border border-line px-3 py-1 text-xs text-mist">No zone is expected to get worse</span>
+                    )}
+                  </div>
+
+                  <div className={`${styles.map} ${codes.join("") === "ABCD" ? styles.mapAbcd : styles.mapAuto}`}>
+                    {codes.map((c) => {
+                      const p = at(c, minute);
+                      const v = BAND_VAR[p.band] || "--c-green";
+                      const isSel = c === sel;
+                      const area = codes.join("") === "ABCD" ? styles[`area${c}` as keyof typeof styles] : "";
                       return (
                         <button
-                          key={z.zone_code}
+                          key={c}
                           type="button"
-                          onClick={() => setSelected(z.zone_code)}
-                          className="rounded-2xl border p-3.5 text-left transition-shadow"
-                          style={{
-                            borderColor: `rgb(var(${v}))`,
-                            background: `rgb(var(${v}) / 0.07)`,
-                            boxShadow: isSel ? `0 0 0 3px rgb(var(${v}) / 0.28)` : "none",
-                          }}
+                          onClick={() => setSelected(c)}
                           aria-pressed={isSel}
+                          className={`${styles.zone} ${area} relative min-h-[96px] rounded-2xl border-2 p-3.5 text-left ${p.band === "orange" || p.band === "red" ? styles.pulse : ""}`}
+                          style={{
+                            borderColor: `rgb(var(${v}) / 0.7)`,
+                            background: `rgb(var(${v}) / 0.1)`,
+                            boxShadow: isSel ? `0 0 0 3px rgb(var(${v}) / 0.3)` : undefined,
+                          }}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-sm font-semibold text-ink">Zone {z.zone_code}</span>
-                            <span className="text-xs font-semibold" style={{ color: `rgb(var(${v}))` }}>{BAND_WORD[b]}</span>
+                          <div className="flex flex-wrap items-start justify-between gap-1">
+                            <span className="whitespace-nowrap text-sm font-semibold text-ink">Zone {c}</span>
+                            <span className="whitespace-nowrap rounded-full bg-white/80 px-2 py-0.5 text-xs font-semibold" style={{ color: `rgb(var(${v}))` }}>
+                              {BAND_WORD[p.band]} · {p.score.toFixed(0)}
+                            </span>
                           </div>
-                          <div className="mt-1 flex items-baseline gap-2">
-                            <span className="font-display text-4xl font-semibold text-ink">{score(z).toFixed(0)}</span>
-                            {!now && <span className="text-xs text-mist">was {z.before?.toFixed(0)}</span>}
-                          </div>
-                          {!now && (
-                            <div className="mt-2">
-                              <div className="relative h-2 rounded-full bg-line">
-                                <span
-                                  className="absolute top-0 h-2 rounded-full"
-                                  style={{ left: `${lo}%`, width: `${Math.max(3, hi - lo)}%`, background: `rgb(var(${v}))` }}
-                                />
-                              </div>
-                              <div className="mt-1 text-[11px] text-mist">Likely {lo.toFixed(0)} to {hi.toFixed(0)}</div>
-                            </div>
-                          )}
-                          <div className="mt-2.5 flex flex-wrap gap-1.5">
-                            {(z.exits || z.exits_effective || []).map((g) => {
-                              const isClosed = closed.has(g);
-                              return (
-                                <span
-                                  key={g}
-                                  className={`rounded-full border px-2 py-0.5 text-[11px] ${isClosed && !now ? "border-signal-red/60 bg-signal-red/10 text-signal-red line-through" : "border-line text-mist"}`}
-                                >
-                                  {isClosed && !now ? "✕ " : ""}{g}
-                                </span>
-                              );
-                            })}
-                          </div>
+                          <div className="mt-1 font-display text-3xl font-semibold text-ink">{p.people.toLocaleString()}</div>
+                          <div className="text-xs text-mist">people · {p.density.toFixed(1)} per m²</div>
                         </button>
                       );
                     })}
                   </div>
 
-                  <div className="mt-4 rounded-2xl border border-line p-4">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="text-sm font-semibold text-ink">Zone {sel.zone_code}</div>
-                      <div className="text-sm text-mist">
-                        {sel.before?.toFixed(0)} → <span className="font-semibold text-ink">{sel.dcrs.toFixed(0)}</span>
-                      </div>
+                  <div className="rounded-2xl border border-line p-4">
+                    <div className="text-xs text-mist">What will happen</div>
+                    <p className="text-sm text-ink">
+                      {minute === 0
+                        ? `Right now Zone ${sel} holds about ${here.people.toLocaleString()} people, ${here.density.toFixed(1)} on every square metre.`
+                        : `In ${minute} minute${minute === 1 ? "" : "s"} Zone ${sel} will hold about ${here.people.toLocaleString()} people (${change >= 0 ? "up" : "down"} ${Math.abs(change).toLocaleString()} from now), ${here.density.toFixed(1)} on every square metre. Risk: ${BAND_WORD[here.band]}, score ${here.score.toFixed(0)}.`}
+                    </p>
+                    <div className="mt-3 text-xs text-mist">Why</div>
+                    <div className="space-y-1.5 text-sm text-ink">
+                      {whyParts.map((t) => (
+                        <p key={t}>{t}</p>
+                      ))}
+                      {gate && <p className="text-xs text-mist">Exits used by this zone: {gate}.</p>}
                     </div>
-                    {now ? (
-                      <p className="mt-2 text-sm text-mist">Current state from the cameras. Choose a time above to see the prediction.</p>
-                    ) : expl ? (
-                      <div>
-                        {expl.causes.map((c) => (
-                          <p key={c} className="mt-2 text-sm text-ink">{c}</p>
-                        ))}
-                        {expl.summary && <p className="mt-2 text-sm font-medium text-ink">{expl.summary}</p>}
-                        {expl.drivers.length > 0 && (
-                          <ul className="mt-3 space-y-1 border-t border-line pt-2 text-xs text-mist">
-                            {expl.drivers.map((d) => (
-                              <li key={d.feature}>
-                                <span className="font-semibold text-ink">{d.label}</span> ({Math.round(d.share * 100)}%): {d.detail}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-sm text-mist">No meaningful change in this zone.</p>
-                    )}
-                    {!now && typeof sel.low === "number" && typeof sel.high === "number" && sel.high - sel.low >= 10 && (
-                      <p className="mt-3 text-xs text-mist">
-                        The range is wide ({sel.low.toFixed(0)} to {sel.high.toFixed(0)}) because this result depends on the assumed gate and crowd numbers. Entering gate widths narrows it.
+                    <div className="mt-3 text-xs text-mist">What it means</div>
+                    <p className="text-sm text-ink">{means}</p>
+                    {zr && typeof zr.low === "number" && typeof zr.high === "number" && zr.high - zr.low >= 2 && (
+                      <p className="mt-3 border-t border-dashed border-line pt-2 text-xs text-mist">
+                        At minute {HORIZON} the score is likely between {zr.low.toFixed(0)} and {zr.high.toFixed(0)}, because gate speed and walking pace are estimates.
                       </p>
                     )}
                   </div>
@@ -442,6 +447,12 @@ export function WhatIfPanel({ exits, zoneCodes }: Props) {
             {(result.assumptions || []).length > 0 && (
               <details className="rounded-xl border border-line p-3.5 text-xs text-mist">
                 <summary className="cursor-pointer text-sm font-semibold text-ink">How this was worked out</summary>
+                <p className="mt-2">
+                  {CONF_TEXT[result.confidence || "low"]}. {result.confidence_reason}{" "}
+                  {accuracy && accuracy.matched > 0
+                    ? `Forecast check: ${accuracy.matched} comparisons, average error ${accuracy.mean_error} points.`
+                    : "Forecast check: not enough comparisons with real readings yet."}
+                </p>
                 <ul className="mt-2 list-disc space-y-1 pl-4">
                   {(result.assumptions || []).map((a) => (
                     <li key={a}>{a}</li>
