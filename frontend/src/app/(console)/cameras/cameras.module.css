@@ -1,0 +1,48 @@
+.card { border-radius: 22px; padding: 8px; background: #fbfefc; border: 1px solid #dcebe2; transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.card:hover { transform: translateY(-3px); border-color: #9fd4cf; box-shadow: 0 14px 28px -18px rgba(18, 119, 133, 0.55); }
+.view {
+  position: relative; height: 150px; border-radius: 16px; overflow: hidden; color: #9fd4d8; background-color: #17383d; background-image: none;
+  background-image: linear-gradient(rgba(255,255,255,0.055) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.055) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.viewOff { background-color: #4a5c5f; color: #b8c6c8; }
+.scan { position: absolute; left: 0; right: 0; top: -46px; height: 46px; background: linear-gradient(180deg, rgba(84,213,198,0), rgba(84,213,198,0.16)); border-bottom: 1px solid rgba(84,213,198,0.5); animation: sweep 4.5s linear infinite; }
+.viewOff .scan { display: none; }
+.cn { position: absolute; width: 14px; height: 14px; border: 2px solid rgba(215,240,241,0.75); }
+.a { top: 10px; left: 10px; border-right: 0; border-bottom: 0; border-radius: 4px 0 0 0; }
+.b { top: 10px; right: 10px; border-left: 0; border-bottom: 0; border-radius: 0 4px 0 0; }
+.d { bottom: 10px; left: 10px; border-right: 0; border-top: 0; border-radius: 0 0 0 4px; }
+.e { bottom: 10px; right: 10px; border-left: 0; border-top: 0; border-radius: 0 0 4px 0; }
+.icon { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.status { position: absolute; left: 22px; top: 15px; display: flex; align-items: center; gap: 6px; font-size: 11px; letter-spacing: 0.06em; color: #d7f0f1; }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: #54d5c6; animation: blink 1.6s ease-in-out infinite; }
+.dotOff { background: #e8908c; animation: none; }
+.body { padding: 12px 10px 6px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.name { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: #1e3a3e; }
+.sub { margin-top: 1px; font-size: 12px; color: #5f7174; }
+.fps { padding: 3px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; color: #127785; background: rgba(53,191,208,0.13); }
+.fpsOff { color: #6b7c7e; background: #eef2f0; }
+.url { margin-top: 12px; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 10px; border-radius: 12px; background: #f2f8f4; color: #5f7174; }
+.url code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+.copy { display: flex; width: 26px; height: 26px; flex-shrink: 0; align-items: center; justify-content: center; border: 0; border-radius: 8px; cursor: pointer; color: #127785; background: #fff; box-shadow: 0 0 0 1px #dcebe2; transition: background 0.15s, color 0.15s; }
+.copy:hover { background: #127785; color: #fff; }
+.copy:focus-visible { outline: 2px solid #127785; outline-offset: 2px; }
+@keyframes sweep { to { transform: translateY(190px); } }
+@keyframes blink { 50% { opacity: 0.3; } }
+@media (prefers-reduced-motion: reduce) { .scan, .dot { animation: none; } .card { transition: none; } }
+
+.toggle { margin-top: 10px; display: flex; width: 100%; align-items: center; justify-content: space-between; border: 0; border-radius: 12px; padding: 9px 12px; font: inherit; font-size: 13px; color: #2f5459; background: #f2f8f4; cursor: pointer; transition: background 0.15s; }
+.toggle:hover { background: #e8f2ec; }
+.toggle:focus-visible { outline: 2px solid #127785; outline-offset: 2px; }
+.chev { display: flex; transition: transform 0.25s; }
+.toggle[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.more { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s ease; }
+.more > div { overflow: hidden; }
+.moreOpen { grid-template-rows: 1fr; }
+.dl { margin: 10px 2px 4px; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 12.5px; }
+.dl dt { color: #5f7174; }
+.dl dd { margin: 0; min-width: 0; text-align: right; color: #1e3a3e; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.stream { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.stream span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .more, .chev { transition: none; } }

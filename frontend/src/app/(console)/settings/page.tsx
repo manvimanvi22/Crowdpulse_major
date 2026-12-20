@@ -233,9 +233,17 @@ export default function SettingsPage() {
           </dl>
         </Section>
         <Section title="Session">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="text-sm text-mist">Sign out of this device. Your uploads and decisions are kept.</p>
-            <button type="button" onClick={() => logout()} className="btn-outline shrink-0">Sign out</button>
+          <div>
+            <div className="overflow-hidden rounded-2xl border border-line bg-white">
+              <button
+                type="button"
+                onClick={() => logout()}
+                className="w-full px-4 py-3.5 text-center text-[15px] font-medium text-[#ff3b30] transition-colors hover:bg-soft/60 active:bg-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ff3b30]/40"
+              >
+                Sign out
+              </button>
+            </div>
+            <p className="mx-1.5 mt-2 text-xs text-mist">Sign out of this device. Your uploads and decisions are kept.</p>
           </div>
         </Section>
       </div>

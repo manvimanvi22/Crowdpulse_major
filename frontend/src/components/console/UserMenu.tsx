@@ -110,7 +110,7 @@ export function UserMenu({
             type="button"
             role="menuitem"
             onClick={() => logout()}
-            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-ink hover:bg-soft"
+            className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-[#ff3b30] hover:bg-[#fff1f0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#ff3b30]/40"
           >
             <Icon name="logout" size={15} /> Sign out
           </button>
