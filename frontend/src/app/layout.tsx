@@ -12,8 +12,8 @@ export const metadata: Metadata = {
   description: "Secure crowd analytics and decision support for venue control rooms",
   icons: {
     icon: [
-      { url: "/light-icon.png", type: "image/png", sizes: "512x512" },
-      { url: "/light-favicon.ico", sizes: "48x48" },
+      { url: "/clear-icon.png", type: "image/png", sizes: "512x512" },
+      { url: "/clear-favicon.ico", sizes: "48x48" },
     ],
     apple: [{ url: "/light-apple-icon.png", sizes: "180x180" }],
   },
