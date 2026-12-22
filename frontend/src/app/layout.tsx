@@ -10,7 +10,13 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "CrowdPulse | Telangana Control Room",
   description: "Secure crowd analytics and decision support for venue control rooms",
-  icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
+  icons: {
+    icon: [
+      { url: "/light-icon.png", type: "image/png", sizes: "512x512" },
+      { url: "/light-favicon.ico", sizes: "48x48" },
+    ],
+    apple: [{ url: "/light-apple-icon.png", sizes: "180x180" }],
+  },
 };
 
 export const viewport: Viewport = { width: "device-width", initialScale: 1 };
