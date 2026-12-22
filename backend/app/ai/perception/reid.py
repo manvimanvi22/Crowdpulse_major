@@ -1,11 +1,15 @@
 """Appearance fingerprints for people (whole body, never faces).
 
 Used to give a person the same ID number when the tracker loses them and they come back, or
-when two people cross paths. Two ways to make a fingerprint:
+when two people cross paths. Three ways to make a fingerprint, tried in this order:
 
-* a ReID network (for example OSNet) saved as an ONNX file. Put it at ``backend/models/reid.onnx``
-  or point ``REID_MODEL_PATH`` at it. Used automatically when the file exists and loads.
-* a built-in fingerprint made from the colours of head, body and legs. Needs no download.
+* your own ReID network (for example OSNet) saved as an ONNX file. Put it at ``backend/models/reid.onnx``
+  or point ``REID_MODEL_PATH`` at it.
+* the default trained ReID model ``yolo26n-reid`` (Ultralytics, trained on the MSMT17 person ReID dataset,
+  512 numbers per person). Downloaded once into ``backend/models``; runs on OpenCV's DNN engine (OpenCV 5,
+  which ultralytics brings in), or onnxruntime with an older OpenCV.
+* a built-in fingerprint made from the colours of head, body and legs. Needs no download; used when
+  neither model can be loaded (for example, offline on first run).
 
 Both give a unit-length vector, so the similarity of two people is a plain dot product.
 """
@@ -13,6 +17,8 @@ Both give a unit-length vector, so the similarity of two people is a plain dot p
 from __future__ import annotations
 
 import logging
+import urllib.request
+from functools import lru_cache
 from pathlib import Path
 
 import cv2
@@ -89,12 +95,77 @@ class _OnnxReid:
         return out / np.maximum(norms, 1e-9)
 
 
+_TRAINED_URL = "https://github.com/ultralytics/assets/releases/download/v8.4.0/{name}"
+_CROP_H, _CROP_W = 320, 160
+_BATCH = 16
+
+
+def _trained_model_path(name: str) -> Path:
+    """The default ReID model file in backend/models, downloaded once if it is missing."""
+    path = Path(name) if Path(name).is_absolute() else _MODELS_DIR / name
+    if path.exists() and path.stat().st_size > 1_000_000:
+        return path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".part")
+    logger.info("Downloading ReID model %s (one time) ...", path.name)
+    with urllib.request.urlopen(_TRAINED_URL.format(name=path.name), timeout=60) as res:  # noqa: S310
+        tmp.write_bytes(res.read())
+    tmp.replace(path)
+    return path
+
+
+class _TrainedReid:
+    """yolo26n-reid: 320x160 person crop in, 512 numbers out."""
+
+    def __init__(self, name: str) -> None:
+        path = str(_trained_model_path(name))
+        # Warm up with the largest batch embed() will ever send. On Windows, OpenCV's DNN engine crashes the
+        # whole process (cv2.pyd, 0xc0000409) when a later batch is bigger than the first one it ran.
+        probe = np.zeros((_BATCH, 3, _CROP_H, _CROP_W), np.float32)
+        try:
+            net = cv2.dnn.readNetFromONNX(path)
+
+            def run(batch: np.ndarray) -> np.ndarray:
+                net.setInput(batch)
+                return net.forward()
+
+            run(probe)
+        except cv2.error:  # OpenCV 4.x cannot run this model
+            import onnxruntime
+
+            session = onnxruntime.InferenceSession(path, providers=["CPUExecutionProvider"])
+
+            def run(batch: np.ndarray) -> np.ndarray:
+                return session.run(None, {session.get_inputs()[0].name: batch})[0]
+
+            run(probe)
+        self._run = run
+
+    def embed(self, crops_bgr: list[np.ndarray]) -> np.ndarray:
+        resized = [
+            cv2.resize(c, (_CROP_W, _CROP_H), interpolation=cv2.INTER_AREA if c.shape[0] > _CROP_H else cv2.INTER_LINEAR)
+            for c in crops_bgr
+        ]
+        parts = []
+        for s in range(0, len(resized), _BATCH):
+            blob = cv2.dnn.blobFromImages(resized[s: s + _BATCH], 1 / 255.0, swapRB=True)
+            parts.append(np.asarray(self._run(blob), dtype=np.float32).reshape(len(resized[s: s + _BATCH]), -1))
+        out = np.concatenate(parts, axis=0)
+        return out / np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+
+
+@lru_cache(maxsize=2)
+def _trained_reid(name: str) -> _TrainedReid:
+    """Load the default model once per backend run (a failed load is retried next time)."""
+    return _TrainedReid(name)
+
+
 class AppearanceEmbedder:
-    """Fingerprint for every person box in a frame. ``method`` is "reid-onnx" or "colour"."""
+    """Fingerprint for every person box in a frame. ``method`` is "reid-onnx", "reid-yolo26n" or "colour"."""
 
     def __init__(self) -> None:
         self.method = "colour"
-        self._net: _OnnxReid | None = None
+        self._net: _OnnxReid | _TrainedReid | None = None
         path = self._find_model()
         if path is not None:
             try:
@@ -102,7 +173,14 @@ class AppearanceEmbedder:
                 self.method = "reid-onnx"
                 logger.info("ReID: using %s", path.name)
             except Exception as exc:  # noqa: BLE001
-                logger.warning("ReID model %s could not be used (%s); using colour fingerprint", path.name, exc)
+                logger.warning("ReID model %s could not be used (%s); trying the default model", path.name, exc)
+        if self._net is None and settings.reid_enabled and settings.reid_model_name:
+            try:
+                self._net = _trained_reid(settings.reid_model_name)
+                self.method = "reid-yolo26n"
+                logger.info("Loaded person ReID model=%s", settings.reid_model_name)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("ReID model %s unavailable (%s); using colour fingerprint", settings.reid_model_name, exc)
 
     @staticmethod
     def _find_model() -> Path | None:
