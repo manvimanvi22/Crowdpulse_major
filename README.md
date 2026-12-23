@@ -1,6 +1,9 @@
 <div align="center">
 
-<img src="docs/assets/crowdpulse-banner.png" alt="CrowdPulse" width="640" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/crowdpulse-logo-dark.png">
+  <img src="docs/assets/crowdpulse-logo-light.png" alt="CrowdPulse" width="400">
+</picture>
 
 <br />
 
