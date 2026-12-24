@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { TwinZoneCard } from "@/services/api";
+import { PulseLine } from "./PulseLine";
 
 /** One line that answers the first question: is anywhere in trouble? */
 export function SituationBoard({ zones, openAlerts, loading }: { zones: TwinZoneCard[]; openAlerts: number; loading: boolean }) {
@@ -22,6 +23,7 @@ export function SituationBoard({ zones, openAlerts, loading }: { zones: TwinZone
 
   return (
     <section className="hero" data-band={band} aria-live="polite">
+      <PulseLine risk={noData ? 0 : worst.risk.dcrs} />
       <div className="relative flex flex-wrap items-center justify-between gap-4">
         <div className="min-w-0">
           <h2>{headline}</h2>

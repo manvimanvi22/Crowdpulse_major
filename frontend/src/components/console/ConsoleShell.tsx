@@ -4,6 +4,7 @@ import clsx from "clsx";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CommandSearch } from "@/components/console/CommandSearch";
 import { Icon } from "@/components/console/icons";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
@@ -298,6 +299,20 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const ago = useAgo(lastSync);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [mac, setMac] = useState(false);
+  useEffect(() => {
+    setMac(/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent));
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => setSearchOpen(false), [pathname]);
   useEffect(() => {
     try {
       setCollapsed(localStorage.getItem("cp-nav-collapsed") === "1");
@@ -328,6 +343,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     <div className="cp-console md:flex">
       <AnalysisToast />
       <NotifyAsk />
+      <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
       {/* ── desktop sidebar ── */}
       <aside
         className={clsx(
@@ -402,6 +418,17 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
                 <span className={clsx("h-2 w-2 rounded-full", live ? "bg-signal-green" : "bg-signal-orange")} />
                 {live ? "Live" : ago === null ? "Connecting" : "Stale"}
               </span>
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                aria-label="Search pages and zones"
+                aria-keyshortcuts="Control+K Meta+K"
+                className="btn-ghost flex h-9 items-center gap-2 !px-2.5 sm:!px-3"
+              >
+                <Icon name="search" size={15} />
+                <span className="hidden text-sm sm:inline">Search</span>
+                <kbd className="hidden rounded-md bg-soft px-1.5 py-0.5 text-[11px] font-medium text-ink lg:inline">{mac ? "⌘ K" : "Ctrl K"}</kbd>
+              </button>
               <Notifications />
               <div className="hidden sm:block">
                 <UserMenu user={user} variant="avatar" />
