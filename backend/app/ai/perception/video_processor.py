@@ -40,6 +40,7 @@ class TimelinePoint:
     active_tracks: int = 0
     mean_speed: float = 0.0
     opposing_flow: float = 0.0
+    low_light: bool = False
 
 
 @dataclass
@@ -61,6 +62,14 @@ class VideoDetectionResult:
     zone_analytics: dict[str, dict]
     annotated_path: str | None = None
     preview_path: str | None = None
+    dark_frames: int = 0
+
+
+def _too_dark(frame: np.ndarray) -> bool:
+    """True when a frame is so dark that people cannot be seen (stage lights off, night with no light).
+    Only used to leave such frames out of averages; it never changes a count."""
+    g = cv2.cvtColor(cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY)
+    return float(g.mean()) < 6.0 and float(np.percentile(g, 95)) < 30.0
 
 
 def _draw_detections(
@@ -663,6 +672,7 @@ def process_video_file(
     idx = 0
     processed = 0
     counts: list[int] = []
+    dark_flags: list[bool] = []  # density mode only: frame too dark to count
     zone_series: dict[str, list[int]] = {z.code: [] for z in zone_defs}
     seen_tracks: set[int] = set()
     prev_centroids: dict[int, tuple[float, float, float]] = {}  # tid -> x,y,t
@@ -842,6 +852,7 @@ def process_video_file(
                 zone_counts_f = {z.code: float(full_den[lab == i].sum()) for i, z in enumerate(zone_defs)}
             t_sec = idx / fps if fps > 0 else float(idx)
             count = int(round(d_total))
+            dark_flags.append(_too_dark(full_frame))
             zc_int = {c: int(round(v)) for c, v in zone_counts_f.items()}
             for code in zone_series:
                 zone_series[code].append(int(zc_int.get(code, 0)))
@@ -849,7 +860,7 @@ def process_video_file(
                 TimelinePoint(
                     frame_index=idx, time_sec=round(t_sec, 3), count=count, avg_confidence=0.0,
                     zone_counts=zc_int or {z.code: 0 for z in zone_defs}, active_tracks=0,
-                    mean_speed=0.0, opposing_flow=0.0,
+                    mean_speed=0.0, opposing_flow=0.0, low_light=dark_flags[-1],
                 )
             )
             counts.append(count)
@@ -1004,11 +1015,19 @@ def process_video_file(
             n_final_ids,
         )
 
+    # frames too dark to count are left out of the averages (per-frame counts and the peak stay as they are);
+    # if every frame is dark there is nothing better to average, so all are kept
+    n_dark = int(sum(dark_flags)) if use_density else 0
+    keep = [not d for d in dark_flags] if (use_density and 0 < n_dark < len(dark_flags)) else None
+
+    def _kept(series: list) -> list:
+        return [v for v, k in zip(series, keep) if k] if keep is not None and len(series) == len(keep) else list(series)
+
     if use_density:
         # density mode: the last sampled frame can be a camera pan to the stage, so report the clip
         # average (this is also what the risk score uses) to keep cards and scores consistent
         latest_counts = {
-            z.code: (int(round(float(np.mean(zone_series[z.code])))) if zone_series[z.code] else 0)
+            z.code: (int(round(float(np.mean(_kept(zone_series[z.code]))))) if zone_series[z.code] else 0)
             for z in zone_defs
         }
     else:
@@ -1066,7 +1085,7 @@ def process_video_file(
             "latest_count": latest,
             "count_at_busiest": series[busiest] if busiest < len(series) else 0,
             "max_count": max(series) if series else 0,
-            "avg_count": round(float(np.mean(series)), 3) if series else 0.0,
+            "avg_count": round(float(np.mean(_kept(series))), 3) if series else 0.0,
             "density": analytics.get("density", round(latest / max(z.area_m2, 1e-6), 4)),
             "mean_speed": analytics.get("mean_speed", 0.0),
             "opposing_flow": analytics.get("opposing_flow", 0.0),
@@ -1086,7 +1105,7 @@ def process_video_file(
         frame_stride=stride,
         duration_sec=round(float(duration), 3),
         max_count=max(counts) if counts else 0,
-        avg_count=round(float(np.mean(counts)), 3) if counts else 0.0,
+        avg_count=round(float(np.mean(_kept(counts))), 3) if counts else 0.0,
         timeline=timeline,
         sample_boxes=sample_boxes,
         zone_summary=zone_summary,
@@ -1094,6 +1113,7 @@ def process_video_file(
         zone_analytics=zone_analytics,
         annotated_path=annotated_path,
         preview_path=preview_path,
+        dark_frames=n_dark,
     )
 
 
@@ -1110,6 +1130,7 @@ def result_to_dict(result: VideoDetectionResult) -> dict:
         "max_count": result.max_count,
         "avg_count": result.avg_count,
         "unique_tracks": result.unique_tracks,
+        "dark_frames": result.dark_frames,
         "zone_summary": result.zone_summary,
         "zone_analytics": result.zone_analytics,
         "timeline": [asdict(p) for p in result.timeline],

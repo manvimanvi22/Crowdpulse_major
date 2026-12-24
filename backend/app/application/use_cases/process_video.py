@@ -278,6 +278,7 @@ class ProcessVideoUseCase:
                     "fps": result.fps,
                     "duration_sec": result.duration_sec,
                     "unique_tracks": result.unique_tracks,
+                    "dark_frames": result.dark_frames,
                     "tracker": result.tracker,
                     "sample_boxes": result.sample_boxes,
                     "zone_summary": result.zone_summary,

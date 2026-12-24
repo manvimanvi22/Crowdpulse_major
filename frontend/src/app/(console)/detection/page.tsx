@@ -33,6 +33,11 @@ export default function DetectionPage() {
     () => (s.zone_summary || {}) as Record<string, { name: string; latest_count: number; max_count: number; avg_count: number; density: number; mean_speed?: number }>,
     [s.zone_summary],
   );
+  const frames = num_(s, "frames_processed");
+  const dark = num_(s, "dark_frames") ?? 0;
+  const lowFlags = ((det?.timeline || []) as { low_light?: boolean }[]).map((t) => !!t.low_light);
+  const showDark = dark > 0 && frames != null && frames > 0;
+  const allDark = showDark && dark >= (frames as number);
   const num = (k: string) => (typeof s[k] === "number" ? (s[k] as number) : null);
   const token = typeof window !== "undefined" ? getToken() : null;
   const still = proof?.previewUrl && token
@@ -67,12 +72,43 @@ export default function DetectionPage() {
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi label="Peak count" value={(num("max_count") ?? proof.maxCount)?.toLocaleString() ?? "—"} tone="accent" sub="people in a frame" />
-        <Kpi label="Avg count" value={num("avg_count") != null ? num("avg_count")!?.toFixed(0) : "—"} />
+        <Kpi label="Avg count" value={num("avg_count") != null ? num("avg_count")!?.toFixed(0) : "—"} sub={showDark && !allDark ? `${(frames as number) - dark} bright frames` : undefined} />
         <Kpi label="Unique tracks" value={(num("unique_tracks") ?? proof.uniqueTracks)?.toLocaleString() ?? "—"} sub="track IDs" />
-        <Kpi label="Frames" value={num("frames_processed")?.toLocaleString() ?? "—"} sub="processed" />
+        <Kpi label="Frames" value={num("frames_processed")?.toLocaleString() ?? "—"} sub={showDark ? `${dark} too dark` : "processed"} />
         <Kpi label="Duration" value={num("duration_sec") != null ? `${num("duration_sec")!?.toFixed(1)}s` : "—"} />
         <Kpi label="Engine" value={<span className="text-lg" title={det?.engine}>{det?.engine || "—"}</span>} sub={det?.backend} />
       </div>
+
+      {showDark && (
+        <div className="panel flex items-start gap-4 px-5 py-4">
+          <div className="grid h-9 w-9 flex-none place-items-center rounded-full bg-[#0b414a] text-white" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold text-ink">
+              {allDark ? "This clip is too dark to count reliably" : `${dark} of ${frames} frames were too dark to count`}
+            </div>
+            <p className="mt-0.5 text-[13px] leading-relaxed text-mist">
+              {allDark
+                ? "People could not be seen in any frame, so these counts may be too low."
+                : `People could not be seen in these frames (lights off or very low light). The average and zone averages use the other ${(frames as number) - dark} frames. The peak is unchanged.`}
+            </p>
+            {!allDark && lowFlags.length > 0 && (
+              <>
+                <div className="mt-3 flex h-[22px] items-end gap-[2px]" role="img" aria-label={`Brightness of each frame: ${dark} of ${frames} frames are marked too dark`}>
+                  {lowFlags.map((d, i) => (
+                    <div key={i} className="flex-1 rounded-[2px]" style={{ height: d ? 8 : 22, background: d ? "#d4d4d0" : "#0e6c78" }} />
+                  ))}
+                </div>
+                <div className="mt-2 flex gap-4 text-[11px] text-mist">
+                  <span className="inline-flex items-center gap-1.5"><span className="inline-block h-[10px] w-[10px] rounded-[2px]" style={{ background: "#0e6c78" }} />Counted</span>
+                  <span className="inline-flex items-center gap-1.5"><span className="inline-block h-[10px] w-[10px] rounded-[2px]" style={{ background: "#d4d4d0" }} />Too dark, left out of averages</span>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-5 xl:grid-cols-12">
         <Section title="Processing" hint="Metadata for this run" className="xl:col-span-4">
@@ -132,4 +168,8 @@ export default function DetectionPage() {
       </Section>
     </div>
   );
+}
+
+function num_(s: Record<string, unknown>, k: string): number | null {
+  return typeof s[k] === "number" ? (s[k] as number) : null;
 }
