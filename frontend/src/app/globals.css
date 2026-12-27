@@ -308,7 +308,12 @@ body:has(.cp-console[data-mode="dark"]) { background: #191513; }
 .cp-console .btn-outline,
 .cp-console .btn-ghost { border-radius: 999px; }
 .cp-console:not([data-mode="dark"]) .nav-link[aria-current="page"] { background: #1d1d19; color: #fff; }
-.cp-console:not([data-mode="dark"]) .brand-mark { background: #0c5a66; border-radius: 999px; }
+.cp-console .empty-mark { position: relative; }
+.cp-console .empty-mark.is-loading::before, .cp-console .empty-mark.is-loading::after { content: ""; position: absolute; inset: 0; border-radius: 999px; border: 1.5px solid #35bfd0; animation: cp-ring 1.8s ease-out infinite; }
+.cp-console .empty-mark.is-loading::after { animation-delay: .9s; }
+@keyframes cp-ring { from { transform: scale(1); opacity: .7; } to { transform: scale(1.7); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cp-console .empty-mark.is-loading::before, .cp-console .empty-mark.is-loading::after { animation: none; opacity: 0; } }
+.cp-console:not([data-mode="dark"]) .brand-mark { background: #ffffff; border-radius: 15px; }
 
 /* "People in view" on the overview: the only card that uses tint 1. */
 .cp-console:not([data-mode="dark"]) .panel.\!bg-tint1 {
@@ -373,7 +378,7 @@ body:has(.cp-console[data-mode="dark"]) { background: #191513; }
 .cp-console details { background: #fff !important; border: 0 !important; border-radius: 18px !important; }
 .cp-console ol.divide-y > li { background: #fff; border: 0; border-radius: 18px; margin-bottom: 8px; }
 .cp-console .notice { border-radius: 16px; }
-.cp-console .empty-mark { display: flex; height: 72px; width: 72px; align-items: center; justify-content: center; margin-bottom: 1rem; border-radius: 24px; background: linear-gradient(150deg, #137985, #0b414a); color: #fff; box-shadow: 0 18px 30px -18px #0b414a; }
+.cp-console .empty-mark { display: flex; height: 88px; width: 88px; align-items: center; justify-content: center; margin-bottom: 1rem; border-radius: 999px; background: #e8f3f3; box-shadow: 0 0 0 10px rgb(53 191 208 / .10); }
 .cp-console .icon-tile { height: 2.9rem; width: 2.9rem; flex: none; align-items: center; justify-content: center; border-radius: 16px; background: #0e6c78; color: #fff; }
 
 .cp-console .kpi { display: flex; flex-direction: column; justify-content: space-between; gap: .9rem; padding: 1.15rem 1.3rem; min-height: 150px; }

@@ -83,6 +83,12 @@ export function Section({
 }
 
 /** CrowdPulse heartbeat line, used by the logo and empty states. */
+/** The CrowdPulse C logo (same artwork as the browser tab icon). */
+export function BrandLogo({ size = 34 }: { size?: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/clear-icon.png" width={size} height={size} alt="" aria-hidden draggable={false} style={{ display: "block", width: size, height: size }} />;
+}
+
 export function PulseGlyph({ size = 26 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -94,8 +100,8 @@ export function PulseGlyph({ size = 26 }: { size?: number }) {
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
-      <span className="empty-mark" aria-hidden>
-        <PulseGlyph />
+      <span className={clsx("empty-mark", /^loading/i.test(title) && "is-loading")} aria-hidden>
+        <BrandLogo size={52} />
       </span>
       <div className="text-lg font-bold text-ink">{title}</div>
       {children && <p className="mt-1 max-w-sm text-sm text-mist">{children}</p>}

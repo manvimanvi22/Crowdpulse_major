@@ -8,7 +8,7 @@ import { CommandSearch } from "@/components/console/CommandSearch";
 import { Icon } from "@/components/console/icons";
 import { useConsole } from "@/components/console/ConsoleProvider";
 import { NAV_GROUPS, findNav } from "@/components/console/nav";
-import { BAND_SOFT, BAND_TEXT, bandOfScore, PulseGlyph } from "@/components/console/ui";
+import { BAND_SOFT, BAND_TEXT, bandOfScore, BrandLogo, PulseGlyph } from "@/components/console/ui";
 import { UserMenu, useOutside } from "@/components/console/UserMenu";
 import { acceptNotifyAsk, dismissToast, initNotifyAsk, openResult, snoozeNotifyAsk, useUploadJob } from "@/services/uploadJob";
 
@@ -31,7 +31,7 @@ function Brand({ collapsed }: { collapsed: boolean }) {
   return (
     <div className={clsx("flex items-center gap-3 px-4 py-4", collapsed && "justify-center px-2")}>
       <div className="brand-mark" aria-hidden>
-        <PulseGlyph />
+        <BrandLogo size={36} />
       </div>
       {!collapsed && (
         <div className="min-w-0 leading-tight">
