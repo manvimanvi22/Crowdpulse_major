@@ -27,6 +27,7 @@ from app.core.config import settings
 from app.ai.perception.video_processor import process_video_file, result_to_dict
 from app.infrastructure.persistence.database import SessionLocal
 from app.infrastructure.persistence.models import AlertModel, RiskSnapshotModel
+from app.ai.analytics.session import live_feed
 from app.infrastructure.persistence.twin_store import twin_store
 
 logger = logging.getLogger(__name__)
@@ -382,6 +383,7 @@ class BrowserWebcam:
                 await record_history(risk, new)
                 self.saved_alerts.update(a["id"] for a in new)
                 self.last_saved = time.time()
+            live_feed.add("Live · browser webcam", result)
             return {**result, "age_seconds": 0}
         finally:
             self.busy = False
@@ -439,6 +441,7 @@ class LiveMonitor:
                     clip, folder, number, previous, camera.get("area_m2"), CLIP_SAMPLES, settings.demo_frame_stride
                 )
                 self.number, self.result, self.error = number, window, None
+                live_feed.add(f"Live · {camera.get('name') or 'camera'}", window)
                 new = [a for a in twin_store.alerts if a["id"] not in saved_alerts]
                 if new or time.time() - last_saved >= SNAPSHOT_EVERY:
                     await record_history(risk, new)

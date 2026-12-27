@@ -363,41 +363,65 @@ export type HotspotRow = {
   rank: number;
   zone_code: string;
   zone_name: string;
-  historical_score: number;
-  rank_score: number;
-  current_density: number;
-  current_dcrs: number;
+  /** share of analysed time spent at Orange risk or higher, 0 to 1 */
+  hot_share: number;
+  avg_dcrs: number;
+  peak_dcrs: number;
   band: string;
-  mean_speed?: number;
-  opposing_flow?: number;
-  exit_pressure?: number;
+  runs: number;
+  frames: number;
   recommendation: string;
 };
 
 export type TrendPoint = {
   t: number;
-  density: number;
-  dcrs: number;
-  count?: number;
-  band?: string;
+  count: number;
+  density: number | null;
+  dcrs: number | null;
+  band: string | null;
+  dark: boolean;
+};
+
+export type TrendSummary = {
+  frames: number;
+  dark_frames: number;
+  peak_dcrs: number | null;
+  peak_band?: string | null;
+  peak_t?: number | null;
+  peak_count: number | null;
+  hot_share: number;
+  hot_seconds: number;
+  avg_dcrs: number | null;
 };
 
 export type TrendResponse = {
-  source: string;
-  zone_code: string;
-  points: TrendPoint[];
+  source: "detection_run" | "live" | "none";
+  zone_code: string | null;
+  zone_name?: string;
   run_id?: string;
-  series?: Record<string, string>;
-  hint?: string;
+  clip_name?: string;
+  zones: { code: string; name: string; peak_dcrs: number | null }[];
+  runs: { id: string; name: string; created_at: string | null; live?: boolean }[];
+  reported?: { dcrs: number | null; band: string | null } | null;
+  summary?: TrendSummary;
+  points: TrendPoint[];
+  step_seconds?: number;
 };
 
 export async function fetchHotspots() {
-  return request<{ hotspots: HotspotRow[]; count: number }>("/api/v1/analytics/hotspots");
+  return request<{ hotspots: HotspotRow[]; count: number; runs_used: number }>("/api/v1/analytics/hotspots");
 }
 
-export async function fetchTrends(zone?: string) {
-  const q = zone ? `?zone=${encodeURIComponent(zone)}` : "";
-  return request<TrendResponse>(`/api/v1/analytics/trends${q}`);
+export async function clearAnalytics() {
+  return request<{ ok: boolean }>("/api/v1/analytics/clear", { method: "POST" });
+}
+
+export async function fetchTrends(zone?: string, runId?: string) {
+  const q = new URLSearchParams();
+  if (zone) q.set("zone", zone);
+  if (runId) q.set("run_id", runId);
+  const qs = q.toString();
+  return request<TrendResponse>(`/api/v1/analytics/trends${qs ? `?${qs}` : ""}`);
 }
 
 export type VideoAsset = {
