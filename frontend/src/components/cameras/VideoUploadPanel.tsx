@@ -552,18 +552,6 @@ export function VideoUploadPanel({
           <button type="button" onClick={() => onOneClickPipeline()} disabled={busy} className="btn-outline">
             Re-run latest
           </button>
-          <span className="ml-1 mr-1 text-xs text-mist">Try a sample</span>
-          {(
-            [
-              ["sparse_crowd.mp4", "Sparse"],
-              ["medium_crowd.mp4", "Medium"],
-              ["dense_crowd.mp4", "Dense"],
-            ] as const
-          ).map(([fname, label]) => (
-            <button key={fname} type="button" disabled={busy} onClick={() => onOneClickPipeline(fname)} className="btn-ghost btn-sm">
-              {label}
-            </button>
-          ))}
         </div>
 
         <label className="mt-4 block max-w-xl">
