@@ -411,10 +411,22 @@ export type VideoAsset = {
   status: string;
   notes?: string | null;
   created_at?: string | null;
+  has_preview?: boolean;
+  peak_count?: number | null;
+  peak_risk?: number | null;
+  peak_band?: string | null;
+  duration_s?: number | null;
+  width?: number | null;
+  height?: number | null;
 };
 
 export async function fetchVideos(): Promise<VideoAsset[]> {
   return request<VideoAsset[]>("/api/v1/videos/");
+}
+
+/** Remove a clip that never finished. Clips with finished results are refused by the server. */
+export async function deleteVideo(id: string): Promise<{ ok: boolean }> {
+  return request<{ ok: boolean }>(`/api/v1/videos/${id}`, { method: "DELETE" });
 }
 
 export async function uploadVideo(file: File, notes?: string): Promise<VideoAsset> {

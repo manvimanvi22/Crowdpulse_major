@@ -31,6 +31,7 @@ from app.infrastructure.persistence.models import (
     BatchJobModel,
     BatchVideoItemModel,
     DetectionRunModel,
+    RiskSnapshotModel,
     VideoAssetModel,
     ZoneModel,
 )
@@ -58,6 +59,14 @@ class VideoOut(BaseModel):
     notes: str | None = None
     created_at: str | None = None
     storage_path: str | None = None
+    # extra facts for the Recent uploads list (all optional, only filled by the list endpoint)
+    has_preview: bool = False
+    peak_count: int | None = None
+    peak_risk: float | None = None
+    peak_band: str | None = None
+    duration_s: float | None = None
+    width: int | None = None
+    height: int | None = None
 
 
 class RegisterSampleRequest(BaseModel):
@@ -282,13 +291,115 @@ async def batch_upload_videos(
 
 
 
+_PROBE_CACHE: dict[str, tuple[int | None, int | None, float | None]] = {}
+
+
+def _probe(path: str) -> tuple[int | None, int | None, float | None]:
+    """Width, height and length of a clip. Read once from the file header, then remembered."""
+    if path in _PROBE_CACHE:
+        return _PROBE_CACHE[path]
+    out: tuple[int | None, int | None, float | None] = (None, None, None)
+    try:
+        import cv2
+
+        cap = cv2.VideoCapture(path)
+        if cap.isOpened():
+            w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0) or None
+            h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0) or None
+            fps = float(cap.get(cv2.CAP_PROP_FPS) or 0)
+            n = float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            dur = round(n / fps, 1) if fps > 0 and n > 0 else None
+            out = (w, h, dur)
+        cap.release()
+    except Exception:  # noqa: BLE001 - a clip we cannot read just shows no extra facts
+        pass
+    if out[0] is not None:
+        _PROBE_CACHE[path] = out
+    return out
+
+
 @router.get("/", response_model=list[VideoOut])
 async def list_videos(limit: int = 50, db: AsyncSession = Depends(get_db)):
     result = await db.execute(
         select(VideoAssetModel).order_by(VideoAssetModel.created_at.desc()).limit(min(limit, 200))
     )
     rows = result.scalars().all()
-    return [_to_out(r) for r in rows]
+    outs = [_to_out(r) for r in rows]
+    ids = [r.id for r in rows]
+    if not ids:
+        return outs
+    try:
+        latest_run: dict[str, dict] = {}
+        runs = await db.execute(
+            select(DetectionRunModel)
+            .where(DetectionRunModel.video_id.in_(ids))
+            .order_by(DetectionRunModel.created_at.desc())
+        )
+        for run in runs.scalars().all():
+            latest_run.setdefault(str(run.video_id), dict(run.summary or {}))
+        best: dict[str, tuple[float, str]] = {}
+        snaps = await db.execute(
+            select(RiskSnapshotModel.video_id, RiskSnapshotModel.dcrs, RiskSnapshotModel.band).where(
+                RiskSnapshotModel.video_id.in_(ids)
+            )
+        )
+        for vid, dcrs, band in snaps.all():
+            if vid is None:
+                continue
+            k = str(vid)
+            if k not in best or dcrs > best[k][0]:
+                best[k] = (float(dcrs), str(band))
+        ann_dir = Path(settings.video_upload_dir) / "annotated"
+        for out, row in zip(outs, rows):
+            summ = latest_run.get(out.id)
+            if summ and summ.get("max_count") is not None:
+                out.peak_count = int(summ["max_count"])
+            if out.id in best:
+                out.peak_risk, out.peak_band = best[out.id]
+            out.has_preview = (ann_dir / f"{out.id}_preview.jpg").exists()
+            out.width, out.height, out.duration_s = _probe(row.storage_path)
+    except Exception:  # noqa: BLE001 - the list must still load if the extra facts fail
+        logger.exception("list_videos: could not add extra facts")
+    return outs
+
+
+@router.delete("/{video_id}")
+async def delete_unfinished_video(
+    video_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: AuthUser = Depends(require_operator),
+):
+    """Remove a clip that never finished (uploaded, queued, processing or failed).
+
+    Clips with finished results cannot be removed here, because reports and risk history rely on them.
+    """
+    row = await db.get(VideoAssetModel, video_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Video not found")
+    if row.status == "completed":
+        raise HTTPException(status_code=409, detail="This clip has finished results, so it cannot be removed here.")
+    try:
+        runs = await db.execute(select(DetectionRunModel).where(DetectionRunModel.video_id == video_id))
+        for run in runs.scalars().all():
+            await db.delete(run)
+        stored = row.storage_path
+        await db.delete(row)
+        await db.commit()
+    except Exception as exc:  # noqa: BLE001
+        await db.rollback()
+        logger.exception("delete video failed video_id=%s", video_id)
+        raise HTTPException(status_code=409, detail="This clip is linked to saved results, so it was not removed.") from exc
+    for p in (
+        Path(stored),
+        Path(settings.video_upload_dir) / "annotated" / f"{video_id}_annotated.mp4",
+        Path(settings.video_upload_dir) / "annotated" / f"{video_id}_preview.jpg",
+    ):
+        try:
+            p.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("could not delete file %s", p)
+    _PROBE_CACHE.pop(stored, None)
+    return {"ok": True, "id": str(video_id)}
 
 
 @router.get("/samples")
