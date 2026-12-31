@@ -353,6 +353,11 @@ class ProcessVideoUseCase:
             raise
         except Exception as exc:  # noqa: BLE001
             logger.exception("Detection/tracking/DCRS failed for %s", video_id)
+            await self.session.rollback()
+            if await self.session.get(VideoAssetModel, video_id) is None:
+                # the clip was removed while it was being analysed: say that plainly instead of a database error
+                raise FileNotFoundError("This clip was removed while it was being analysed. Upload it again to analyse it.") from exc
+            row = await self.session.get(VideoAssetModel, video_id)
             row.status = "failed"
             row.notes = f"Detection failed: {exc}"
             self.session.add(

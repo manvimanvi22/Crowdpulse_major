@@ -376,6 +376,8 @@ async def delete_unfinished_video(
     row = await db.get(VideoAssetModel, video_id)
     if not row:
         raise HTTPException(status_code=404, detail="Video not found")
+    if row.status == "processing":
+        raise HTTPException(status_code=409, detail="This clip is being analysed right now. Remove it after the analysis ends.")
     if row.status == "completed":
         raise HTTPException(status_code=409, detail="This clip has finished results, so it cannot be removed here.")
     try:

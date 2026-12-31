@@ -31,6 +31,7 @@ export default function OverviewPage() {
   const cams = venue?.cameras || [];
   const waiting = loading && !snap;
   const noData = zones.every((z) => z.risk.band === "unmonitored");
+  const dense = !noData && proof?.backend === "density-map";
 
   const steps: Step[] = [
     { title: "Footage", note: proof ? "Clip received" : "Waiting for a clip", state: proof ? "done" : "current" },
@@ -60,7 +61,7 @@ export default function OverviewPage() {
       <SituationBoard zones={zones} openAlerts={openAlerts} loading={loading} />
 
       <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-4">
-        <Kpi tint={1} icon="users" label="People in view" value={waiting ? "—" : peopleInView.toLocaleString()} sub="across all zones" />
+        <Kpi tint={1} icon="users" label="People in view" value={waiting ? "—" : `${dense ? "~" : ""}${peopleInView.toLocaleString()}`} sub={dense ? "estimate, very dense crowd" : "across all zones"} />
         <Kpi tint={2} ring={{ percent: noData ? 0 : maxRisk, band: bandOfScore(maxRisk) }} label="Peak risk score" value={waiting || noData ? "—" : maxRisk.toFixed(1)} sub={noData ? "no data yet" : `zone ${peakZone}`} />
         <Kpi tint={3} icon="bell" label="Open alerts" value={openAlerts} sub="need a decision" />
         <Kpi tint={4} icon="camera" label="Cameras active" value={`${cams.filter((c) => c.is_active).length} / ${cams.length}`} sub={`${venue?.zones.length ?? 0} zones monitored`} />

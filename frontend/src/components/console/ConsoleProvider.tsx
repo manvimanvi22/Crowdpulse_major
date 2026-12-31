@@ -21,6 +21,7 @@ export type DetectionProof = {
   maxCount?: number | null;
   uniqueTracks?: number | null;
   filename?: string | null;
+  backend?: string | null;
 };
 
 type Bands = { green: number; yellow: number; orange: number; red: number };
@@ -180,6 +181,7 @@ export function ConsoleProvider({ children }: { children: React.ReactNode }) {
               maxCount: (d.summary?.max_count as number) ?? null,
               uniqueTracks: (d.summary?.unique_tracks as number) ?? null,
               filename: v.original_filename,
+              backend: d.backend ?? null,
             });
             return;
           } catch {

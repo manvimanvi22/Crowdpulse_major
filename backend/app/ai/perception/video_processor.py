@@ -389,11 +389,14 @@ class _PrefetchCap:
         self._cap = cap
         self._q: queue.Queue = queue.Queue(maxsize=depth)
         self._stop = threading.Event()
+        self._pending = None
         self._t = threading.Thread(target=self._run, daemon=True)
         self._t.start()
 
+    GIVE_UP_TRIES = 300  # 0.2 s each, so about 60 s
+
     def _put(self, item) -> bool:
-        for _ in range(300):  # give up after ~60 s if nobody is reading any more
+        for _ in range(self.GIVE_UP_TRIES):  # stop waiting if nobody reads any more (frees the thread)
             if self._stop.is_set():
                 return False
             try:
@@ -401,10 +404,15 @@ class _PrefetchCap:
                 return True
             except queue.Full:
                 continue
+        self._pending = item  # keep the frame so reading can carry on if the consumer was only slow
         return False
 
     def _run(self) -> None:
         try:
+            if self._pending is not None:
+                item, self._pending = self._pending, None
+                if not self._put(item) or not item[0]:
+                    return
             while not self._stop.is_set():
                 ok, frame = self._cap.read()
                 if not self._put((ok, frame)) or not ok:
@@ -413,7 +421,19 @@ class _PrefetchCap:
             self._put((False, None))
 
     def read(self):
-        return self._q.get()
+        # A very dense frame can take longer than 60 s to count on a slow computer. The reader thread then
+        # stops waiting, so start it again instead of waiting for it for ever.
+        while True:
+            try:
+                return self._q.get(timeout=0.5)
+            except queue.Empty:
+                if self._t.is_alive() or self._stop.is_set():
+                    continue
+                if self._pending is not None:
+                    self._t = threading.Thread(target=self._run, daemon=True)
+                    self._t.start()
+                else:
+                    return (False, None)
 
     def close(self) -> None:
         self._stop.set()
